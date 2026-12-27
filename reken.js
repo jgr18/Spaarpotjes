@@ -141,11 +141,14 @@ export function bereken(data, jaar, vandaag) {
     // Budget voor de uitgaven: wat dit jaar gepland is, of bij een eenmalig doel het doelbedrag.
     s.jaarplan = jaarplan(s.gepland, restant(data, s.potje, jaar), s.maand, s.jaarbedrag);
     s.budget = s.potje.type === 'afschrijving' ? 0 : s.config.methode === 'eenmalig' ? s.doel : s.jaarplan;
+    s.verwacht = s.potje.type === 'afschrijving' ? 0 : s.config.verwacht == null ? s.budget : cent(s.config.verwacht);
+    s.gespaard = s.saldo + s.uitgaven;
+    s.kalender = kalender(data, s, jaar, vandaag);
     const ergste = Math.max(s.achter, s.uitgeleend, s.geleend);
     s.status = s.min || ergste > s.maand ? 'tekort' : ergste > 0 ? 'aandacht' : 'koers';
     s.boekingen.reverse();
     if (s.config.methode === 'eenmalig') {
-      s.gehaald = s.doel > 0 && s.saldo >= s.doel;
+      s.gehaald = s.doel > 0 && s.gespaard >= s.doel;
       s.verstreken = !!s.config.datum && s.config.datum <= vandaag;
       s.prognose = prognose(data, s, jaar, vandaag);
     }
@@ -176,33 +179,104 @@ export function prognose(data, s, jaar, vandaag, maand = s.maand, datum = s.conf
   return { saldo, keer, nodig: keer ? Math.max(0, Math.ceil((s.doel - s.saldo) / keer / 100) * 100) : 0 };
 }
 
-const dagnr = (s) => Date.UTC(Number(s.slice(0, 4)), Number(s.slice(5, 7)) - 1, Number(s.slice(8, 10))) / 864e5;
+// Hoeveel maanden van het jaar tellen al mee? Een maand telt vanaf de inlegdag.
+export function maandenVoorbij(data, jaar, vandaag) {
+  if (data.jaren.find((j) => j.jaar === jaar)?.afgesloten) return 12;
+  let n = 0;
+  for (let m = 1; m <= 12; m++) if (stortdatum(jaar, m, data.instellingen.stortdag) <= vandaag || data.boekingen.some((b) => b.periode === `${jaar}-${pad(m)}`)) n = m;
+  return n;
+}
+// Tot welke maand is dit bedrag gevorderd? Elk stukje staat voor de geplande inleg van die maand,
+// dus wie precies volgens plan inlegt komt altijd bij de streep uit, ook na een gewijzigd maandbedrag.
+function positie(plan, bedrag, van, nu) {
+  let p = van;
+  for (let k = van; k < 12; k++) {
+    if (!plan[k]) { if (k >= nu) break; p = k + 1; continue; }
+    if (bedrag < plan[k]) return p + Math.max(0, bedrag) / plan[k];
+    bedrag -= plan[k]; p = k + 1;
+  }
+  return p;
+}
+const telt = (s, einde) => s.config.methode !== 'eenmalig' || (!!s.config.datum && s.config.datum <= einde);
+
+// De balken van een potje op een kalender van twaalf gelijke stukjes. van en tot zijn maandgrenzen (0 tot 12).
+function kalender(data, s, jaar, vandaag) {
+  const dag = data.instellingen.stortdag, p = s.potje, c = s.config, nu = maandenVoorbij(data, jaar, vandaag);
+  let van = 0;
+  while (van < 12 && stortdatum(jaar, van + 1, dag) < p.startdatum) van++;
+  if (van === 12) return null;
+  const open = !data.jaren.find((j) => j.jaar === jaar)?.afgesloten, geboekt = new Map(s.boekingen.filter((b) => b.soort === 'inleg').map((b) => [Number(b.periode.slice(5)), cent(b.gepland)]));
+  const plan = Array.from({ length: 12 }, (_, k) => geboekt.has(k + 1) ? geboekt.get(k + 1) : open && loopt(p, stortdatum(jaar, k + 1, dag)) ? s.maand : 0);
+  const uit = { nu, plan };
+  let tot = 12;
+  if (c.methode === 'eenmalig' && s.doel > 0 && c.datum && jaarVan(c.datum) >= jaar) {
+    if (jaarVan(c.datum) === jaar) { tot = 0; while (tot < 12 && stortdatum(jaar, tot + 1, dag) < c.datum) tot++; }
+    tot = Math.max(tot, van + 1);
+    // Loopt het doel door in een later jaar, dan geldt een tussendoel voor dit jaar.
+    let n = tot - van;
+    if (jaarVan(c.datum) > jaar) for (let y = jaar + 1; y <= jaarVan(c.datum); y++) for (let m = 1; m <= 12; m++) if (stortdatum(y, m, dag) < c.datum) n++;
+    const t = n === tot - van ? s.doel : Math.round(s.begin + (s.doel - s.begin) * (tot - van) / n), deel = Math.max(0, Math.min(1, s.gespaard / t));
+    uit.gespaard = { x: s.gespaard, t, van, tot, vul: deel, tussen: t !== s.doel, oranje: deel < (Math.min(tot, Math.max(van, nu)) - van) / (tot - van) - 1e-9 };
+  } else {
+    uit.inleg = { x: s.inleg, t: s.jaarplan, van, tot, vul: Math.min(1, (positie(plan, s.inleg, van, nu) - van) / (tot - van)), oranje: s.achter > 0 };
+  }
+  if (p.type !== 'afschrijving' && (s.verwacht || s.uitgaven)) {
+    const deel = s.verwacht ? s.uitgaven / s.verwacht : 1, tijd = (Math.min(tot, Math.max(van, nu)) - van) / (tot - van);
+    // Boven het verwachte bedrag is altijd oranje. Sneller dan de tijd alleen bij gespreide uitgaven, met 10 procentpunt marge.
+    uit.uitgaven = { x: s.uitgaven, t: s.verwacht, van, tot, vul: Math.min(1, deel), oranje: s.uitgaven > s.verwacht || (c.methode === 'doorlopend' && deel - tijd > 0.1) };
+  }
+  return uit;
+}
 
 // Cijfers voor het jaaroverzicht. st is de uitkomst van bereken() voor dat jaar.
 export function jaaroverzicht(data, st, vandaag) {
   const { jaar } = st, einde = `${jaar}-12-31`, voorbij = vandaag > einde || !!data.jaren.find((j) => j.jaar === jaar)?.afgesloten;
   const naam = (a, b) => a.s.potje.naam.localeCompare(b.s.potje.naam, 'nl');
-  // 1. Budgettempo: hoeveel van het budget is op, tegenover hoeveel van het jaar voorbij is.
-  const tempo = st.potjes.filter((s) => s.budget > 0 && s.config.methode !== 'eenmalig').map((s) => {
-    const van = s.potje.startdatum > `${jaar}-01-01` ? s.potje.startdatum : `${jaar}-01-01`;
-    const tijd = voorbij ? 100 : vandaag < van ? 0 : Math.min(100, Math.round((dagnr(vandaag) - dagnr(van) + 1) / (dagnr(einde) - dagnr(van) + 1) * 100));
-    const op = Math.round(s.uitgaven / s.budget * 100), boven = s.uitgaven > s.budget, grote = s.config.methode === 'jaarlijks';
-    // Pas een signaal bij meer dan 10 procentpunt verschil, en niet bij een potje met een grote uitgave rond een datum.
-    return { s, tijd, op, boven, grote, snel: boven || (!grote && op - tijd > 10) };
-  }).sort((a, b) => (b.boven - a.boven) || (b.snel - a.snel) || naam(a, b));
-  // 2. Verwachte eindstand: met alle geplande inleg, zonder nieuwe uitgaven en met het hele budget besteed.
+  // 1. Alle potjes samen op de kalender.
+  const nu = maandenVoorbij(data, jaar, vandaag), plan = Array(12).fill(0);
+  for (const s of st.potjes.concat(st.gestopt)) if (s.kalender) s.kalender.plan.forEach((x, k) => { plan[k] += x; });
+  const verwacht = st.potjes.reduce((a, s) => a + (telt(s, einde) ? s.verwacht : s.uitgaven), 0) + st.gestopt.reduce((a, s) => a + s.uitgaven, 0);
+  const samen = {
+    nu,
+    inleg: { x: st.inleg, t: plan.reduce((a, b) => a + b, 0), van: 0, tot: 12, vul: positie(plan, st.inleg, 0, nu) / 12, oranje: st.inleg < st.gepland },
+    uitgaven: { x: st.uitgaven, t: verwacht, van: 0, tot: 12, vul: verwacht ? Math.min(1, st.uitgaven / verwacht) : 0, oranje: st.uitgaven > verwacht }
+  };
+  const snel = st.potjes.filter((s) => s.kalender?.uitgaven?.oranje);
+  // 2. Verwachte eindstand: alle geplande inleg komt binnen en de verwachte uitgaven worden gedaan.
+  const nuMaand = vandaag < `${jaar}-01-01` ? 1 : Number(vandaag.slice(5, 7));
+  // Halverwege de maand schuiven de nog verwachte uitgaven door naar de volgende maanden.
+  const vanafMaand = vandaag < `${jaar}-01-01` ? 1 : Math.min(12, nuMaand + (Number(vandaag.slice(8, 10)) > 15 ? 1 : 0));
+  const erbij = Array(13).fill(0), eraf = Array(13).fill(0);
   const eind = st.potjes.map((s) => {
     let komt = 0;
     if (!voorbij) for (let m = 1; m <= 12; m++) {
       const d = stortdatum(jaar, m, data.instellingen.stortdag), per = d.slice(0, 7);
       if (!loopt(s.potje, d) || data.boekingen.some((b) => b.potje_id === s.potje.id && b.periode === per)) continue;
-      const plan = planVan(data, s.potje.id, per);
-      komt += plan ? cent(plan.bedrag) : s.maand;
+      const plan = planVan(data, s.potje.id, per), x = plan ? cent(plan.bedrag) : s.maand;
+      komt += x; erbij[m] += x;
     }
-    const doelNu = s.config.methode !== 'eenmalig' || (s.config.datum && s.config.datum <= einde);
-    const rest = voorbij || !doelNu ? 0 : Math.max(0, s.budget - s.uitgaven);
-    return { s, zonder: s.saldo + komt, met: s.saldo + komt - rest };
-  }).sort((a, b) => ((b.met < 0) - (a.met < 0)) || naam(a, b));
+    const doelNu = telt(s, einde);
+    const rest = voorbij || !doelNu ? 0 : Math.max(0, s.verwacht - s.uitgaven);
+    if (rest) {
+      // Een grote uitgave valt in de maand van de datum, de rest wordt gelijk verdeeld over de maanden die nog komen.
+      const dt = s.config.datum, vast = s.config.methode !== 'doorlopend' && dt && dt > vandaag && jaarVan(dt) === jaar;
+      const van = Math.max(vanafMaand, jaarVan(s.potje.startdatum) === jaar ? Number(s.potje.startdatum.slice(5, 7)) : 1), n = 13 - van;
+      if (vast) eraf[Number(dt.slice(5, 7))] += rest;
+      else for (let k = 0; k < n; k++) eraf[van + k] += Math.floor(rest * (k + 1) / n) - Math.floor(rest * k / n);
+    }
+    return { s, eind: s.saldo + komt - rest };
+  }).sort((a, b) => b.eind - a.eind || naam(a, b));
+  // Verloop van het totale saldo: per maandeinde, plus de stand van vandaag.
+  const potten = [...st.alle.values()], mutaties = potten.flatMap((s) => s.boekingen.filter((b) => b.soort !== 'overboeking').map((b) => [b.datum, b.soort === 'uitgave' ? -cent(b.bedrag) : cent(b.bedrag)]));
+  const op = (datum) => potten.filter((s) => s.potje.startdatum <= datum).reduce((x, s) => x + s.begin, 0) + mutaties.reduce((x, [d, c]) => x + (d <= datum ? c : 0), 0);
+  let extra = 0;
+  const verloop = [{ x: 0, saldo: op(`${jaar}-01-01`) - mutaties.reduce((x, [d, c]) => x + (d <= `${jaar}-01-01` ? c : 0), 0), echt: true }];
+  for (let m = 1; m <= 12; m++) {
+    const d = stortdatum(jaar, m, 31);
+    extra += erbij[m] - eraf[m];
+    verloop.push({ x: m, saldo: op(d) + extra, echt: voorbij || d <= vandaag });
+  }
+  const dagpunt = voorbij || vandaag < `${jaar}-01-01` ? null : { x: nuMaand - 1 + Number(vandaag.slice(8, 10)) / Number(stortdatum(jaar, nuMaand, 31).slice(8, 10)), saldo: op(vandaag) };
   // 4. Lenen tussen potjes, zonder terugbetalingen.
   const alle = [...st.alle.values()].filter((s) => !s.potje.gestopt_op || jaarVan(s.potje.gestopt_op) >= jaar);
   const lenen = (k) => alle.filter((s) => s[k].keer).map((s) => ({ s, ...s[k] })).sort((a, b) => b.keer - a.keer || b.som - a.som);
@@ -210,5 +284,5 @@ export function jaaroverzicht(data, st, vandaag) {
   const vorig = data.jaren.some((j) => j.jaar === jaar - 1) ? bereken(data, jaar - 1, vandaag).alle : null;
   const vergelijk = alle.filter((s) => s.budget > 0).map((s) => ({ s, budget: s.budget, nu: s.uitgaven, vorig: vorig?.get(s.potje.id)?.uitgaven ?? null })).sort(naam);
   const som = (r, k) => r.reduce((t, x) => t + x[k], 0);
-  return { voorbij, tempo, eind, zonder: som(eind, 'zonder'), met: som(eind, 'met'), ontvangen: lenen('leenIn'), gegeven: lenen('leenUit'), vergelijk, heeftVorig: !!vorig };
+  return { voorbij, samen, snel, eind, totaal: som(eind, 'eind'), verloop, nu: dagpunt, ontvangen: lenen('leenIn'), gegeven: lenen('leenUit'), vergelijk, heeftVorig: !!vorig };
 }
