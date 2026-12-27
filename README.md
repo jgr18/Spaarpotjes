@@ -2,9 +2,15 @@
 
 Persoonlijke app om spaarpotjes te beheren op telefoon en computer. De app draait op GitHub Pages en bewaart de gegevens in Supabase, afgeschermd per account. In deze repository staat alleen de code, geen persoonlijke gegevens.
 
-**Huidige versie:** v0.5.1
+**Huidige versie:** v0.6
 
 ## Versies
+
+### v0.6 (27 december 2026)
+
+- Melding op telefoon of computer om 8.00 uur op de vaste inlegdag: de inleg van die maand is geboekt. Aan te zetten bij Instellingen, met een testmelding.
+- Supabase boekt de maandinleg zelf, ook als de app niet wordt geopend.
+- Database: `database-v0.6.sql` uitvoeren in Supabase en de functie `spaarpotjes-melding` toevoegen.
 
 ### v0.5.1 (27 december 2026)
 

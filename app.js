@@ -1,7 +1,8 @@
 import * as R from './reken.js';
 import { ingesteld, echteDb, oefenDb } from './db.js';
+import * as M from './melding.js';
 
-const VERSIE = 'v0.5.1';
+const VERSIE = 'v0.6';
 const $ = (s, el = document) => el.querySelector(s), $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const app = $('#app');
 let db, data, bezig = false, filter = 'alle', bfilter = { potje: '', soort: '' }, geladenOp = 0;
@@ -36,8 +37,8 @@ function foutTekst(e) {
   const m = e?.message || String(e);
   if (/Failed to fetch|NetworkError|Load failed/i.test(m)) return 'Geen verbinding. Er is niets gewijzigd; probeer het straks opnieuw.';
   if (/Invalid login/i.test(m)) return 'E-mailadres of wachtwoord klopt niet.';
-  if (e?.code === 'PGRST205' || e?.code === '42P01' || /schema cache/i.test(m)) return 'De tabellen ontbreken. Voer eerst database.sql uit in Supabase.';
-  if (e?.code === 'PGRST301' || /JWT/i.test(m)) return 'Je login is verlopen. Log uit en opnieuw in.';
+  if (e?.code === 'PGRST205' || e?.code === '42P01' || e?.code === 'PGRST202' || /schema cache/i.test(m)) return 'In Supabase ontbreekt iets. Voer het laatste databasescript uit de zip uit in de SQL Editor.';
+  if (e?.code === 'PGRST301' || /JWT expired|invalid JWT/i.test(m)) return 'Je login is verlopen. Log uit en opnieuw in.';
   return m;
 }
 
@@ -290,6 +291,7 @@ function schermInleg(periode) {
   const per = periode || v.periode, j = R.jaarVan(per);
   const regels = periode ? data.boekingen.filter((b) => b.soort === 'inleg' && b.periode === per).map((b) => ({ potje: data.potjes.find((p) => p.id === b.potje_id), gepland: R.cent(b.gepland), bedrag: R.cent(b.bedrag) })).sort((a, b) => a.potje.naam.localeCompare(b.potje.naam, 'nl')) : v.regels;
   const vast = dicht(j);
+  if (!regels.length) return [h`${kop('/boekingen')}<p style="margin-top:20px">Voor ${maandnaam(per)} ${j} is nog geen inleg geboekt.</p>`];
   return [h`${periode ? kop('/boekingen') : ''}<h1 style="font-size:22px">Inleg ${maandnaam(per)} ${j}</h1>
 <p class="sub" style="margin-top:4px">${vast ? `${j} is afgesloten.` : periode ? 'Deze inleg is geboekt. Heb je een ander bedrag ingelegd, pas het dan hier aan. Vul 0 in als er niets is ingelegd.' : `Bedragen worden automatisch geboekt op ${dag(v.datum)}. Wijkt een bedrag deze maand af, pas het dan hier aan. Wijzig zo nodig ook je bankopdracht.`}</p>
 <form data-form="inleg" data-periode="${per}" data-geboekt="${periode ? 1 : ''}" style="margin-top:12px">${regels.map((r) => h`<label class="regel"><span>${r.potje.naam}<span class="klein af" data-normaal></span></span><input name="${r.potje.id}" data-gepland="${r.gepland}" inputmode="decimal" autocomplete="off" value="${veldgetal(r.bedrag)}" ${vast ? h`disabled` : ''}></label>`)}
@@ -407,11 +409,30 @@ function schermInstellingen() {
 <label class="veld" style="margin-top:24px">Jaar in beeld<select data-inst="jaar">${j.map((x) => h`<option ${x.jaar === jaar() ? h`selected` : ''}>${x.jaar}</option>`)}</select></label>
 <label class="veld">Vaste dag voor de maandinleg<select data-inst="dag">${Array.from({ length: 28 }, (_, i) => i + 1).concat(31).map((d) => h`<option value="${d}" ${d === s.stortdag ? h`selected` : ''}>${d === 31 ? 'Laatste dag van de maand' : `${d}e van de maand`}</option>`)}</select></label>
 <p class="sub" style="margin-top:8px">Geldt vanaf de volgende inleg. Wat al geboekt is, verandert niet.</p>
+${db.demo ? '' : h`<h2>Melding</h2><div data-melding><p class="sub">Laden…</p></div>`}
 <h2>Jaren</h2>${j.map((x) => h`<div class="regel" style="padding:8px 0"><span><b style="font-size:17px">${x.jaar}</b><span class="klein">${x.afgesloten ? 'Afgesloten, alleen bekijken' : 'Open'}</span></span><button data-actie="jaar" data-jaar="${x.jaar}">${x.afgesloten ? 'Heropenen' : 'Afsluiten'}</button></div>`)}
 ${nu >= l ? h`<a class="knop breed" style="margin-top:12px" href="#/nieuwjaar">${l + 1} starten</a>` : ''}
 <p class="sub" style="margin-top:12px">Een afgesloten jaar kun je bekijken, maar niet wijzigen. Pas je een heropend jaar aan, dan schuiven de startsaldi van het volgende jaar mee.</p>
 <h2>Overig</h2><a class="boeking" href="#/archief"><b>Archief met gestopte potjes</b></a><button class="boeking" data-actie="kopie"><b>Reservekopie downloaden</b></button><button class="boeking" data-actie="terugzetten"><b>Reservekopie terugzetten</b></button><button class="boeking" data-actie="uit"><b>${db.demo ? 'Stoppen met oefenen' : 'Uitloggen'}</b></button>
-<input type="file" accept=".json,application/json" data-bestand hidden><p class="klein" style="margin-top:20px">Spaarpotjes ${VERSIE}</p>`];
+<input type="file" accept=".json,application/json" data-bestand hidden><p class="klein" style="margin-top:20px">Spaarpotjes ${VERSIE}</p>`, null, () => { if (!db.demo) toonMelding(); }];
+}
+async function toonMelding(fout = '') {
+  const s = await M.staat().catch(() => 'kan-niet'), el = $('[data-melding]');
+  if (!el) return;
+  const uitleg = 'Om 8.00 uur op de vaste inlegdag krijg je bericht dat de inleg is geboekt.';
+  el.innerHTML = h`${s === 'kan-niet' ? h`<p class="sub">Deze browser ondersteunt geen meldingen.</p>`
+    : s === 'geblokkeerd' ? h`<p class="sub">Meldingen zijn geblokkeerd voor deze site. Sta ze toe bij de site-instellingen van je browser en open de app opnieuw.</p>`
+      : s === 'aan' ? h`<p class="sub">Aan op dit apparaat. ${uitleg}</p><div class="twee" style="grid-template-columns:1.7fr 1fr"><button data-actie="meldtest">Testmelding sturen</button><button data-actie="melduit">Uitzetten</button></div>`
+        : h`<p class="sub">${uitleg}</p><button class="breed" style="margin-top:12px" data-actie="meldaan">Meldingen aanzetten</button>`}<p class="fout" role="alert">${fout}</p>`.s;
+}
+async function meld(werk, klaar) {
+  if (bezig) return;
+  bezig = true;
+  const f = $('[data-melding] .fout'); if (f) f.textContent = 'Een moment…';
+  $$('[data-melding] button').forEach((b) => { b.disabled = true; });
+  let fout = '';
+  try { await werk(db); toast(klaar); } catch (e) { console.error(e); fout = foutTekst(e); } finally { bezig = false; }
+  await toonMelding(fout);
 }
 
 function schermArchief() {
@@ -525,8 +546,11 @@ document.addEventListener('submit', (e) => {
 });
 
 const acties = {
+  meldaan() { meld(M.aan, 'Meldingen staan aan'); },
+  melduit() { meld(M.uit, 'Meldingen staan uit'); },
+  meldtest() { meld(M.test, 'Testmelding verstuurd'); },
   async oefen() { db = oefenDb(vandaag()); await herlaad(); ga('/', true); },
-  uit() { if (!db.demo && !confirm('Uitloggen op dit apparaat?')) return; db.uit().finally(() => { data = null; db = ingesteld ? echteDb() : null; ga('/', true); }); },
+  uit() { if (!db.demo && !confirm('Uitloggen op dit apparaat?')) return; (db.demo ? Promise.resolve() : M.uit(db).catch(() => {})).then(() => db.uit()).finally(() => { data = null; db = ingesteld ? echteDb() : null; ga('/', true); }); },
   wisboeking(k) { if (confirm('Deze boeking verwijderen? Dit kan niet ongedaan worden gemaakt.')) doe(() => db.wis('boekingen', { id: k.dataset.id }), 'Boeking verwijderd', '/boekingen'); },
   wispotje(k) { if (confirm('Dit potje helemaal verwijderen? Dit kan niet ongedaan worden gemaakt.')) doe(() => db.wis('potjes', { id: k.dataset.id }), 'Potje verwijderd', '/'); },
   inlegstop(k) {
@@ -597,7 +621,7 @@ async function begin() {
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   if (!ingesteld) return teken();
   db = echteDb();
-  try { if (await db.sessie()) await herlaad(); teken(); } catch (e) {
+  try { if (await db.sessie()) await herlaad(); teken(); if (data) M.bijwerken(db).catch(() => {}); } catch (e) {
     console.error(e);
     app.innerHTML = h`<div style="margin:auto;text-align:center"><p>${foutTekst(e)}</p><button style="margin-top:16px" id="opnieuw">Opnieuw proberen</button> <button style="margin-top:16px" data-actie="uit">Uitloggen</button></div>`.s;
     $('#opnieuw').addEventListener('click', () => location.reload());

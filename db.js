@@ -2,7 +2,7 @@
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 export const ingesteld = /^https:\/\/\S+$/.test(SUPABASE_URL) && SUPABASE_KEY.length > 20;
 const TABELLEN = ['potjes', 'potje_jaar', 'boekingen', 'inleg_plan', 'jaren'];
-const SLEUTEL = { potjes: 'id', potje_jaar: 'potje_id,jaar', boekingen: 'id', inleg_plan: 'potje_id,periode', jaren: 'user_id,jaar', instellingen: 'user_id' };
+const SLEUTEL = { potjes: 'id', potje_jaar: 'potje_id,jaar', boekingen: 'id', inleg_plan: 'potje_id,periode', jaren: 'user_id,jaar', instellingen: 'user_id', push: 'user_id,endpoint' };
 
 export function echteDb() {
   // Eigen naam voor de sessie: andere apps op hetzelfde adres delen anders deze login.
@@ -31,7 +31,8 @@ export function echteDb() {
       goed(await sb.from('sp_' + t).upsert(rijen, { onConflict: negeerDubbel ? 'user_id,potje_id,periode' : SLEUTEL[t], ignoreDuplicates: negeerDubbel }));
     },
     async wis(t, waar) { goed(await sb.from('sp_' + t).delete().match(waar)); },
-    async rpc(n, a) { goed(await sb.rpc('sp_' + n, a)); }
+    async rpc(n, a) { return goed(await sb.rpc('sp_' + n, a)); },
+    async lees(t) { return goed(await sb.from('sp_' + t).select('*')); }
   };
 }
 
