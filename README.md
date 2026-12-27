@@ -1,2 +1,37 @@
 # Spaarpotjes
-Overzicht van mijn spaarpotjes
+
+Persoonlijke app om spaarpotjes te beheren op telefoon en computer. De app draait op GitHub Pages en bewaart de gegevens in Supabase, afgeschermd per account. In deze repository staat alleen de code, geen persoonlijke gegevens.
+
+**Huidige versie:** v0.4
+
+## Versies
+
+### v0.4 (27 december 2026)
+
+- Kalenderbalken bij elk potje: inleg en uitgaven over twaalf maanden, met een streep die aangeeft hoever het jaar gevorderd is.
+- Potjes met een begin- of einddatum tonen alleen de maanden waarin ze lopen.
+- Jaaroverzicht met grafieken in plaats van tabellen: alle potjes samen, verloop van het saldo, saldo per potje, overboekingen en jaarvergelijking.
+- Verwachte uitgaven per potje in te stellen, voor een realistischere eindstand.
+- Database: `database-v0.4.sql` uitvoeren in Supabase.
+
+### v0.3 (27 december 2026)
+
+- Jaaroverzicht toegevoegd, en uitgaven per maand bij elk potje.
+- Budget naar rato als een potje later in het jaar begint of het bedrag wijzigt.
+- Wijziging van het maandbedrag geldt vanaf de volgende inleg. Wijziging van het jaarbedrag wordt verdeeld over de resterende maanden.
+- Bij het starten van een nieuw jaar zijn de uitgaven van het vorige jaar zichtbaar.
+- Teksten verbeterd.
+
+### v0.2 (27 december 2026)
+
+- Saldobalk met een streep op de basis: oranje eronder, blauw erboven.
+- Uitgavenbalk per potje.
+- "Streefbedrag" en "buffer" heten voortaan "basis". Onder de basis komen geeft geen melding meer, een negatief saldo wel.
+
+### v0.1 (27 december 2026)
+
+- Eerste versie: overzicht, potjes, boekingen en overboekingen tussen potjes.
+- Automatische maandinleg op een vaste dag, per maand aan te passen.
+- Meldingen bij achterstand en bij overboekingen die nog aangevuld moeten worden.
+- Jaren afsluiten en heropenen, potjes archiveren.
+- Reservekopie downloaden en terugzetten.
