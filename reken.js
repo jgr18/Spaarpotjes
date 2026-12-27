@@ -32,6 +32,24 @@ export function teBoeken(data, vandaag) {
   return uit;
 }
 
+// Aantal maanden waarin dit potje in dit jaar nog inleg krijgt.
+export function restant(data, p, jaar) {
+  if (data.jaren.find((j) => j.jaar === jaar)?.afgesloten) return 0;
+  const al = new Set(data.boekingen.filter((b) => b.soort === 'inleg' && b.potje_id === p.id).map((b) => b.periode));
+  let n = 0;
+  for (let m = 1; m <= 12; m++) {
+    const d = stortdatum(jaar, m, data.instellingen.stortdag);
+    if (loopt(p, d) && !al.has(d.slice(0, 7))) n++;
+  }
+  return n;
+}
+// Jaarbedrag gewijzigd: verdeel wat dit jaar nog ontbreekt over de resterende maanden.
+export const maandUitJaar = (jaarbedrag, alGepland, maanden) => maanden ? Math.max(0, Math.round((jaarbedrag - alGepland) / maanden)) : Math.round(jaarbedrag / 12);
+// Het gewone maandbedrag in een vol jaar. Kleine afrondingsverschillen veranderen een bestaand bedrag niet.
+export const gewoneMaand = (maand, jaarbedrag) => Math.abs(maand * 12 - jaarbedrag) <= 12 ? maand : Math.round(jaarbedrag / 12);
+// Wat er dit jaar in totaal gepland is. Afronding op centen telt niet als verschil.
+export const jaarplan = (alGepland, maanden, maand, jaarbedrag) => { const t = alGepland + maanden * maand; return Math.abs(t - jaarbedrag) <= 12 ? jaarbedrag : t; };
+
 // Eerstvolgende maandinleg na vandaag binnen de gestarte jaren.
 export function volgendeInleg(data, vandaag) {
   for (const j of [...data.jaren].sort((a, b) => a.jaar - b.jaar)) {
@@ -59,7 +77,7 @@ export function bereken(data, jaar, vandaag) {
     const s = cent(p.startsaldo);
     st.set(p.id, {
       potje: p, config: c, maand: cent(c.maandbedrag), jaarbedrag: cent(c.jaarbedrag), basis: cent(c.streefbedrag), doel: cent(c.doelbedrag),
-      saldo: s, begin: s, inleg: 0, gepland: 0, uitgaven: 0, overIn: 0, overUit: 0, krediet: 0, boekingen: [], leent: [], leende: []
+      saldo: s, begin: s, inleg: 0, gepland: 0, uitgaven: 0, overIn: 0, overUit: 0, krediet: 0, perMaand: Array(12).fill(0), leenIn: { keer: 0, som: 0 }, leenUit: { keer: 0, som: 0 }, boekingen: [], leent: [], leende: []
     });
   }
   const leningen = [];
@@ -96,11 +114,13 @@ export function bereken(data, jaar, vandaag) {
       if (nieuw) vulAan(a.potje.id, nieuw, null, inJaar);
     } else if (b.soort === 'uitgave') {
       a.saldo -= x;
-      if (inJaar) a.uitgaven += x;
+      if (inJaar) { a.uitgaven += x; a.perMaand[Number(b.datum.slice(5, 7)) - 1] += x; }
     } else {
       a.saldo -= x; n.saldo += x;
       if (inJaar) { a.overUit += x; n.overIn += x; }
       const over = x - vulAan(n.potje.id, x, a.potje.id, inJaar);
+      // Terugboeken en leegmaken tellen niet als lenen.
+      if (inJaar && b.melding && over > 0) for (const l of [a.leenUit, n.leenIn]) { l.keer++; l.som += over; }
       if (b.melding && over > 0) leningen.push({ id: b.id, datum: b.datum, van: a.potje.id, naar: n.potje.id, open: over });
     }
   }
@@ -118,8 +138,9 @@ export function bereken(data, jaar, vandaag) {
     s.uitgeleend = som(s.leent); s.geleend = som(s.leende);
     // Onder de basis zakken geeft geen melding: daar is de basis voor. Onder nul wel.
     s.min = Math.max(0, -s.saldo);
-    // Budget voor de uitgaven: het jaarbedrag, of bij een eenmalig doel het doelbedrag.
-    s.budget = s.potje.type === 'afschrijving' ? 0 : s.config.methode === 'eenmalig' ? s.doel : s.jaarbedrag;
+    // Budget voor de uitgaven: wat dit jaar gepland is, of bij een eenmalig doel het doelbedrag.
+    s.jaarplan = jaarplan(s.gepland, restant(data, s.potje, jaar), s.maand, s.jaarbedrag);
+    s.budget = s.potje.type === 'afschrijving' ? 0 : s.config.methode === 'eenmalig' ? s.doel : s.jaarplan;
     const ergste = Math.max(s.achter, s.uitgeleend, s.geleend);
     s.status = s.min || ergste > s.maand ? 'tekort' : ergste > 0 ? 'aandacht' : 'koers';
     s.boekingen.reverse();
@@ -153,4 +174,41 @@ export function prognose(data, s, jaar, vandaag, maand = s.maand, datum = s.conf
     saldo += plan ? cent(plan.bedrag) : maand; keer++;
   }
   return { saldo, keer, nodig: keer ? Math.max(0, Math.ceil((s.doel - s.saldo) / keer / 100) * 100) : 0 };
+}
+
+const dagnr = (s) => Date.UTC(Number(s.slice(0, 4)), Number(s.slice(5, 7)) - 1, Number(s.slice(8, 10))) / 864e5;
+
+// Cijfers voor het jaaroverzicht. st is de uitkomst van bereken() voor dat jaar.
+export function jaaroverzicht(data, st, vandaag) {
+  const { jaar } = st, einde = `${jaar}-12-31`, voorbij = vandaag > einde || !!data.jaren.find((j) => j.jaar === jaar)?.afgesloten;
+  const naam = (a, b) => a.s.potje.naam.localeCompare(b.s.potje.naam, 'nl');
+  // 1. Budgettempo: hoeveel van het budget is op, tegenover hoeveel van het jaar voorbij is.
+  const tempo = st.potjes.filter((s) => s.budget > 0 && s.config.methode !== 'eenmalig').map((s) => {
+    const van = s.potje.startdatum > `${jaar}-01-01` ? s.potje.startdatum : `${jaar}-01-01`;
+    const tijd = voorbij ? 100 : vandaag < van ? 0 : Math.min(100, Math.round((dagnr(vandaag) - dagnr(van) + 1) / (dagnr(einde) - dagnr(van) + 1) * 100));
+    const op = Math.round(s.uitgaven / s.budget * 100), boven = s.uitgaven > s.budget, grote = s.config.methode === 'jaarlijks';
+    // Pas een signaal bij meer dan 10 procentpunt verschil, en niet bij een potje met een grote uitgave rond een datum.
+    return { s, tijd, op, boven, grote, snel: boven || (!grote && op - tijd > 10) };
+  }).sort((a, b) => (b.boven - a.boven) || (b.snel - a.snel) || naam(a, b));
+  // 2. Verwachte eindstand: met alle geplande inleg, zonder nieuwe uitgaven en met het hele budget besteed.
+  const eind = st.potjes.map((s) => {
+    let komt = 0;
+    if (!voorbij) for (let m = 1; m <= 12; m++) {
+      const d = stortdatum(jaar, m, data.instellingen.stortdag), per = d.slice(0, 7);
+      if (!loopt(s.potje, d) || data.boekingen.some((b) => b.potje_id === s.potje.id && b.periode === per)) continue;
+      const plan = planVan(data, s.potje.id, per);
+      komt += plan ? cent(plan.bedrag) : s.maand;
+    }
+    const doelNu = s.config.methode !== 'eenmalig' || (s.config.datum && s.config.datum <= einde);
+    const rest = voorbij || !doelNu ? 0 : Math.max(0, s.budget - s.uitgaven);
+    return { s, zonder: s.saldo + komt, met: s.saldo + komt - rest };
+  }).sort((a, b) => ((b.met < 0) - (a.met < 0)) || naam(a, b));
+  // 4. Lenen tussen potjes, zonder terugbetalingen.
+  const alle = [...st.alle.values()].filter((s) => !s.potje.gestopt_op || jaarVan(s.potje.gestopt_op) >= jaar);
+  const lenen = (k) => alle.filter((s) => s[k].keer).map((s) => ({ s, ...s[k] })).sort((a, b) => b.keer - a.keer || b.som - a.som);
+  // 5. Uitgegeven dit jaar en vorig jaar, naast het budget.
+  const vorig = data.jaren.some((j) => j.jaar === jaar - 1) ? bereken(data, jaar - 1, vandaag).alle : null;
+  const vergelijk = alle.filter((s) => s.budget > 0).map((s) => ({ s, budget: s.budget, nu: s.uitgaven, vorig: vorig?.get(s.potje.id)?.uitgaven ?? null })).sort(naam);
+  const som = (r, k) => r.reduce((t, x) => t + x[k], 0);
+  return { voorbij, tempo, eind, zonder: som(eind, 'zonder'), met: som(eind, 'met'), ontvangen: lenen('leenIn'), gegeven: lenen('leenUit'), vergelijk, heeftVorig: !!vorig };
 }
