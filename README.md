@@ -2,9 +2,17 @@
 
 Persoonlijke app om spaarpotjes te beheren op telefoon en computer. De app draait op GitHub Pages en bewaart de gegevens in Supabase, afgeschermd per account. In deze repository staat alleen de code, geen persoonlijke gegevens.
 
-**Huidige versie:** v0.4
+**Huidige versie:** v0.5
 
 ## Versies
+
+### v0.5 (27 december 2026)
+
+- Uitgaven per maand: rasterlijnen met bedragen en dunne tussenlijnen. Het bedrag van een maand verschijnt bij aanwijzen met de muis of bij tikken.
+- Gestopte potjes blijven dat jaar onderaan het overzicht staan, op alfabet.
+- De streep telt inleg mee vanaf de inlegdag en uitgaven vanaf de eerste dag van de maand.
+- "Basis" heet voortaan "gewenste buffer".
+- Overbodige teksten in het jaaroverzicht verwijderd.
 
 ### v0.4 (27 december 2026)
 

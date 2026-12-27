@@ -186,6 +186,11 @@ export function maandenVoorbij(data, jaar, vandaag) {
   for (let m = 1; m <= 12; m++) if (stortdatum(jaar, m, data.instellingen.stortdag) <= vandaag || data.boekingen.some((b) => b.periode === `${jaar}-${pad(m)}`)) n = m;
   return n;
 }
+// Voor uitgaven telt een maand mee vanaf de eerste dag van die maand.
+export function maandenUitgaven(data, jaar, vandaag) {
+  if (vandaag > `${jaar}-12-31` || data.jaren.find((j) => j.jaar === jaar)?.afgesloten) return 12;
+  return vandaag < `${jaar}-01-01` ? 0 : Number(vandaag.slice(5, 7));
+}
 // Tot welke maand is dit bedrag gevorderd? Elk stukje staat voor de geplande inleg van die maand,
 // dus wie precies volgens plan inlegt komt altijd bij de streep uit, ook na een gewijzigd maandbedrag.
 function positie(plan, bedrag, van, nu) {
@@ -201,13 +206,13 @@ const telt = (s, einde) => s.config.methode !== 'eenmalig' || (!!s.config.datum 
 
 // De balken van een potje op een kalender van twaalf gelijke stukjes. van en tot zijn maandgrenzen (0 tot 12).
 function kalender(data, s, jaar, vandaag) {
-  const dag = data.instellingen.stortdag, p = s.potje, c = s.config, nu = maandenVoorbij(data, jaar, vandaag);
+  const dag = data.instellingen.stortdag, p = s.potje, c = s.config, nu = maandenVoorbij(data, jaar, vandaag), nuUit = maandenUitgaven(data, jaar, vandaag);
   let van = 0;
   while (van < 12 && stortdatum(jaar, van + 1, dag) < p.startdatum) van++;
   if (van === 12) return null;
   const open = !data.jaren.find((j) => j.jaar === jaar)?.afgesloten, geboekt = new Map(s.boekingen.filter((b) => b.soort === 'inleg').map((b) => [Number(b.periode.slice(5)), cent(b.gepland)]));
   const plan = Array.from({ length: 12 }, (_, k) => geboekt.has(k + 1) ? geboekt.get(k + 1) : open && loopt(p, stortdatum(jaar, k + 1, dag)) ? s.maand : 0);
-  const uit = { nu, plan };
+  const uit = { nu, nuUit, plan };
   let tot = 12;
   if (c.methode === 'eenmalig' && s.doel > 0 && c.datum && jaarVan(c.datum) >= jaar) {
     if (jaarVan(c.datum) === jaar) { tot = 0; while (tot < 12 && stortdatum(jaar, tot + 1, dag) < c.datum) tot++; }
@@ -221,7 +226,7 @@ function kalender(data, s, jaar, vandaag) {
     uit.inleg = { x: s.inleg, t: s.jaarplan, van, tot, vul: Math.min(1, (positie(plan, s.inleg, van, nu) - van) / (tot - van)), oranje: s.achter > 0 };
   }
   if (p.type !== 'afschrijving' && (s.verwacht || s.uitgaven)) {
-    const deel = s.verwacht ? s.uitgaven / s.verwacht : 1, tijd = (Math.min(tot, Math.max(van, nu)) - van) / (tot - van);
+    const deel = s.verwacht ? s.uitgaven / s.verwacht : 1, tijd = (Math.min(tot, Math.max(van, nuUit)) - van) / (tot - van);
     // Boven het verwachte bedrag is altijd oranje. Sneller dan de tijd alleen bij gespreide uitgaven, met 10 procentpunt marge.
     uit.uitgaven = { x: s.uitgaven, t: s.verwacht, van, tot, vul: Math.min(1, deel), oranje: s.uitgaven > s.verwacht || (c.methode === 'doorlopend' && deel - tijd > 0.1) };
   }
@@ -237,7 +242,7 @@ export function jaaroverzicht(data, st, vandaag) {
   for (const s of st.potjes.concat(st.gestopt)) if (s.kalender) s.kalender.plan.forEach((x, k) => { plan[k] += x; });
   const verwacht = st.potjes.reduce((a, s) => a + (telt(s, einde) ? s.verwacht : s.uitgaven), 0) + st.gestopt.reduce((a, s) => a + s.uitgaven, 0);
   const samen = {
-    nu,
+    nu, nuUit: maandenUitgaven(data, jaar, vandaag),
     inleg: { x: st.inleg, t: plan.reduce((a, b) => a + b, 0), van: 0, tot: 12, vul: positie(plan, st.inleg, 0, nu) / 12, oranje: st.inleg < st.gepland },
     uitgaven: { x: st.uitgaven, t: verwacht, van: 0, tot: 12, vul: verwacht ? Math.min(1, st.uitgaven / verwacht) : 0, oranje: st.uitgaven > verwacht }
   };
