@@ -1,0 +1,509 @@
+import * as R from './reken.js';
+import { ingesteld, echteDb, oefenDb } from './db.js';
+
+const VERSIE = 'v0.1';
+const $ = (s, el = document) => el.querySelector(s), $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const app = $('#app');
+let db, data, bezig = false, filter = 'alle', bfilter = { potje: '', soort: '' }, geladenOp = 0;
+
+// ---------- hulpjes ----------
+class Html { constructor(s) { this.s = s; } toString() { return this.s; } }
+const esc = (v) => String(v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const veilig = (v) => v instanceof Html ? v.s : Array.isArray(v) ? v.map(veilig).join('') : v === false || v == null ? '' : esc(v);
+const h = (d, ...w) => new Html(d.reduce((s, x, i) => s + veilig(w[i - 1]) + x));
+const vandaag = () => R.iso(new Date());
+const getal = (c) => (c / 100).toLocaleString('nl-NL', { minimumFractionDigits: c % 100 ? 2 : 0, maximumFractionDigits: 2, useGrouping: 'always' });
+const eur = (c) => (c < 0 ? '− ' : '') + '€\u00a0' + getal(Math.abs(c));
+const veldgetal = (c) => (c / 100).toLocaleString('nl-NL', { minimumFractionDigits: c % 100 ? 2 : 0, maximumFractionDigits: 2, useGrouping: false });
+// Leest 1.250,50 en 1250.50 en 12,5. Geeft centen, of null bij onzin.
+function lees(t) {
+  let s = String(t).replace(/[€\s\u00a0]/g, '');
+  if (s === '') return 0;
+  if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.');
+  else if (/^\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, '');
+  return /^\d{1,8}(\.\d{1,2})?$/.test(s) ? Math.round(Number(s) * 100) : null;
+}
+const eis = (t, wat) => { const c = lees(t); if (c === null) throw new Error(`${wat}: vul een geldig bedrag in, bijvoorbeeld 12,50.`); return c; };
+const MND = ['januari', 'februari', 'maart', 'april', 'mei', 'juni', 'juli', 'augustus', 'september', 'oktober', 'november', 'december'];
+const dag = (s, jaar) => `${Number(s.slice(8, 10))} ${MND[Number(s.slice(5, 7)) - 1]}${jaar ? ' ' + s.slice(0, 4) : ''}`;
+const maandnaam = (p) => MND[Number(p.slice(5, 7)) - 1];
+const STATUS = { tekort: 'Tekort', aandacht: 'Aandacht', koers: 'Op koers' };
+const nieuwId = () => crypto.randomUUID();
+const ga = (r, vervang) => { if (vervang) { history.replaceState(null, '', '#' + r); teken(); } else if (location.hash === '#' + r) teken(); else location.hash = r; };
+let toastTijd;
+function toast(t) { const el = $('#toast'); el.textContent = t; el.classList.add('aan'); clearTimeout(toastTijd); toastTijd = setTimeout(() => { el.classList.remove('aan'); el.textContent = ''; }, 4500); }
+function foutTekst(e) {
+  const m = e?.message || String(e);
+  if (/Failed to fetch|NetworkError|Load failed/i.test(m)) return 'Geen verbinding. Er is niets gewijzigd; probeer het straks opnieuw.';
+  if (/Invalid login/i.test(m)) return 'E-mailadres of wachtwoord klopt niet.';
+  if (e?.code === 'PGRST205' || e?.code === '42P01' || /schema cache/i.test(m)) return 'De tabellen ontbreken. Voer eerst database.sql uit in Supabase.';
+  if (e?.code === 'PGRST301' || /JWT/i.test(m)) return 'Je login is verlopen. Log uit en opnieuw in.';
+  return m;
+}
+
+// ---------- gegevens ----------
+const jarenOp = () => [...data.jaren].sort((a, b) => a.jaar - b.jaar);
+const laatsteJaar = () => Math.max(...data.jaren.map((j) => j.jaar));
+const jaar = () => data.jaren.some((j) => j.jaar === data.instellingen.jaar_in_beeld) ? data.instellingen.jaar_in_beeld : laatsteJaar();
+const dicht = (j = jaar()) => !!data.jaren.find((x) => x.jaar === j)?.afgesloten;
+let bewaard = { data: null, dag: '', st: {} };
+const stand = (j = jaar()) => {
+  if (bewaard.data !== data || bewaard.dag !== vandaag()) bewaard = { data, dag: vandaag(), st: {} };
+  return bewaard.st[j] ||= R.bereken(data, j, vandaag());
+};
+const klem = (d, j = jaar()) => d < `${j}-01-01` ? `${j}-01-01` : d > `${j}-12-31` ? `${j}-12-31` : d;
+
+async function herlaad() {
+  data = await db.laad();
+  const nieuw = R.teBoeken(data, vandaag());
+  if (nieuw.length) {
+    await db.bewaar('boekingen', nieuw, true);
+    data = await db.laad();
+    const p = [...new Set(nieuw.map((n) => n.periode))].sort();
+    if (nieuw.some((n) => Number(n.bedrag) > 0)) toast(p.length > 1 ? `Maandinleg geboekt voor ${p.length} maanden` : `Maandinleg ${maandnaam(p[0])} geboekt`);
+  }
+  geladenOp = Date.now();
+}
+async function doe(werk, klaar, naar, vervang = true) {
+  if (bezig) return;
+  bezig = true;
+  const knoppen = $$('button'); knoppen.forEach((b) => { b.disabled = true; });
+  const f = $('.fout'); if (f) f.textContent = '';
+  try {
+    if (await werk() === false) return;
+    await herlaad();
+    if (klaar) toast(klaar);
+    if (naar === undefined) teken(); else ga(naar, vervang);
+  } catch (e) {
+    console.error(e);
+    const el = $('.fout');
+    if (el) { el.textContent = foutTekst(e); el.scrollIntoView({ block: 'center' }); } else toast(foutTekst(e));
+  } finally { bezig = false; knoppen.forEach((b) => { b.disabled = false; }); }
+}
+
+// ---------- onderdelen ----------
+const nav = (a) => h`<nav aria-label="Menu"><a href="#/" ${a === 'potjes' ? h`aria-current="page"` : ''}>Potjes</a><a href="#/boekingen" ${a === 'boekingen' ? h`aria-current="page"` : ''}>Boekingen</a><a href="#/inleg" ${a === 'inleg' ? h`aria-current="page"` : ''}>Inleg</a>${dicht() ? h`<span></span>` : h`<a class="plus" href="#/boeken" aria-label="Nieuwe boeking"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></a>`}</nav>`;
+const kop = (terug, tekst = 'Terug', rechts = '') => h`<div class="balk"><a class="tekst" href="#${terug}">${tekst}</a>${rechts}</div>`;
+const kopTitel = (t, terug) => h`<div class="balk"><h1 style="font-size:20px">${t}</h1><a class="tekst" href="#${terug}">Annuleren</a></div>`;
+const feit = (k, v, c = '') => h`<div class="rij feit"><span>${k}</span><b class="${c}">${v}</b></div>`;
+const bevroren = () => dicht() ? h`<div class="kaart neutraal"><b>${jaar()} is afgesloten</b>Je kunt alles bekijken, maar niets wijzigen. Heropenen kan bij <a href="#/instellingen">Instellingen</a>.</div>` : '';
+const naam = (id) => data.potjes.find((p) => p.id === id)?.naam || 'onbekend';
+const potOpties = (st, gekozen, zonder) => st.potjes.map((s) => s).sort((a, b) => a.potje.naam.localeCompare(b.potje.naam, 'nl')).filter((s) => s.potje.id !== zonder)
+  .map((s) => h`<option value="${s.potje.id}" ${s.potje.id === gekozen ? h`selected` : ''}>${s.potje.naam} (${eur(s.saldo)})</option>`);
+
+function regelTekst(s) {
+  if (s.achter) return `${eur(s.achter)} minder ingelegd dan gepland`;
+  if (s.uitgeleend) return `${eur(s.uitgeleend)} aan te vullen`;
+  if (s.geleend) return `${eur(s.geleend)} geleend van ${[...new Set(s.leende.map((l) => naam(l.van)))].join(', ')}`;
+  if (s.onderBuffer) return `Onder je buffer van ${eur(s.streef)}`;
+  if (s.config.methode === 'eenmalig' && s.doel) return s.gehaald ? `Doel ${eur(s.doel)} gehaald` : `Doel ${eur(s.doel)}${s.config.datum ? ' op ' + dag(s.config.datum, R.jaarVan(s.config.datum) !== jaar()) : ''}`;
+  if (s.potje.type === 'afschrijving') return `Gepland ${eur(s.begin + s.gepland)}`;
+  if (s.streef) return s.bereikt ? `Buffer ${eur(s.streef)} bereikt` : `Streefbedrag ${eur(s.streef)}`;
+  return `${eur(s.maand)} per maand`;
+}
+const meter = (s) => {
+  const doel = s.config.methode === 'eenmalig' ? s.doel : s.streef;
+  return doel ? h`<span class="meter"><i style="width:${Math.max(0, Math.min(100, Math.round(s.saldo / doel * 100)))}%"></i></span>` : '';
+};
+function boekingRegel(b, id) {
+  const x = R.cent(b.bedrag);
+  let titel, sub = dag(b.datum), bedrag, kleur = '';
+  if (b.soort === 'inleg') {
+    titel = 'Maandinleg'; bedrag = '+ ' + eur(x); kleur = 'st-koers';
+    if (x !== R.cent(b.gepland)) sub += `, gepland ${eur(R.cent(b.gepland))}`;
+  } else if (b.soort === 'overboeking') {
+    const uit = b.potje_id === id;
+    titel = id ? (uit ? `Naar ${naam(b.naar_potje_id)}` : `Van ${naam(b.potje_id)}`) : `${naam(b.potje_id)} naar ${naam(b.naar_potje_id)}`;
+    bedrag = (id ? (uit ? '− ' : '+ ') : '') + eur(x); sub += ', overboeking';
+    const open = stand().leningen.find((l) => l.id === b.id);
+    if (open) { sub += `, nog ${eur(open.open)} aan te vullen`; kleur = 'st-aandacht'; }
+  } else {
+    const uit = b.soort === 'uitgave';
+    titel = id ? (uit ? 'Uitgave' : 'Extra inleg') : naam(b.potje_id);
+    if (!id) sub += uit ? ', uitgave' : ', extra inleg';
+    bedrag = (uit ? '− ' : '+ ') + eur(x); kleur = uit ? 'st-tekort' : 'st-koers';
+  }
+  if (b.notitie) sub += `, ${b.notitie}`;
+  const link = b.soort === 'inleg' ? `/inleg/${b.periode}` : `/boeking/${b.id}`;
+  const binnen = h`<span><b>${titel}</b><span class="klein">${sub}</span></span><span class="${kleur}">${bedrag}</span>`;
+  return dicht() ? h`<div class="boeking">${binnen}</div>` : h`<a class="boeking" href="#${link}">${binnen}</a>`;
+}
+
+// ---------- schermen ----------
+function schermOverzicht() {
+  const st = stand(), n = (k) => st.potjes.filter((s) => s.status === k).length, v = R.volgendeInleg(data, vandaag());
+  const nu = R.jaarVan(vandaag()), l = laatsteJaar();
+  if (filter !== 'alle' && !n(filter)) filter = 'alle';
+  const lijst = st.potjes.filter((s) => filter === 'alle' || s.status === filter);
+  const chip = (id, t) => h`<button data-filter="${id}" aria-pressed="${filter === id}">${t}</button>`;
+  return [h`<div class="balk"><h1 style="font-size:22px">Spaarpotjes</h1><div style="display:flex;gap:8px"><a class="knop licht" href="#/instellingen" aria-label="Jaar ${jaar()}, wijzigen">${jaar()}</a><a class="knop licht icoon" href="#/instellingen" aria-label="Instellingen"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg></a></div></div>
+${bevroren()}
+<p class="sub" style="margin-top:16px">Samen in alle potjes${jaar() < l ? `, eind ${jaar()}` : ''}</p><p class="groot">${eur(st.saldo)}</p>
+<div class="drie cijfers"><div><span class="klein">Ingelegd</span><b>${eur(st.inleg)}</b><span class="klein">van ${eur(st.gepland)}</span></div><div><span class="klein">Uitgegeven</span><b>${eur(st.uitgaven)}</b><span class="klein">dit jaar</span></div><div><span class="klein">In te halen</span><b>${eur(st.inhalen)}</b><span class="klein">${st.inhalenBij === 1 ? 'bij 1 potje' : `bij ${st.inhalenBij} potjes`}</span></div></div>
+${!dicht() && (nu > l || (nu === l && vandaag().slice(5, 7) === '12')) ? h`<a class="kaart link" href="#/nieuwjaar"><span><b>Klaar voor ${l + 1}?</b>Loop je jaarbedragen na</span><span class="vet">Starten</span></a>` : ''}
+${v && !dicht() && R.jaarVan(v.datum) === jaar() ? h`<a class="kaart link" href="#/inleg"><span>Automatische inleg op ${dag(v.datum)}<b>${eur(v.totaal)} over ${v.regels.filter((r) => r.bedrag).length} potjes</b></span><span class="vet">Aanpassen</span></a>` : ''}
+<div class="chips">${chip('alle', `Alle ${st.potjes.length}`)}${n('tekort') ? chip('tekort', `Tekort ${n('tekort')}`) : ''}${n('aandacht') ? chip('aandacht', `Aandacht ${n('aandacht')}`) : ''}</div>
+${lijst.map((s) => h`<a class="potje" href="#/potje/${s.potje.id}"><span class="rij vet"><span>${s.potje.naam}</span><span>${eur(s.saldo)}</span></span>${meter(s)}<span class="rij klein"><span>${regelTekst(s)}</span><b class="st-${s.status}">${STATUS[s.status]}</b></span></a>`)}
+${dicht() ? '' : h`<a class="knop breed" style="margin-top:16px" href="#/potje/nieuw">Nieuw potje</a>`}`, 'potjes'];
+}
+
+function schermPotje(id) {
+  const st = stand(), s = st.alle.get(id);
+  if (!s) return [h`${kop('/')}<p style="margin-top:20px">Dit potje bestaat niet in ${jaar()}.</p>`];
+  const { config: c, potje: p } = s, open = !dicht() && !s.gestopt;
+  const meldingen = [];
+  if (s.achter) meldingen.push(h`<div class="kaart ${s.achter > s.maand ? 'tekort' : 'aandacht'}"><b>${s.achter > s.maand ? 'Tekort' : 'Aandacht'}: ${eur(s.achter)} in te halen</b>Met extra inleg haal je dit in en verdwijnt de melding.</div>`);
+  if (s.uitgeleend) meldingen.push(h`<div class="kaart ${s.uitgeleend > s.maand ? 'tekort' : 'aandacht'}"><b>${s.uitgeleend > s.maand ? 'Tekort' : 'Aandacht'}: ${eur(s.uitgeleend)} aan te vullen</b>${s.leent.map((l) => h`${eur(l.open)} ging op ${dag(l.datum, R.jaarVan(l.datum) !== jaar())} naar ${naam(l.naar)}. `)}Vul je dit aan, dan vervalt de melding bij beide potjes.${open ? h`<a class="knop hoofd" href="#/boeken?soort=extra&potje=${id}&bedrag=${s.uitgeleend}">${eur(s.uitgeleend)} aanvullen</a>` : ''}</div>`);
+  if (s.geleend) meldingen.push(h`<div class="kaart ${s.geleend > s.maand ? 'tekort' : 'aandacht'}"><b>${s.geleend > s.maand ? 'Tekort' : 'Aandacht'}: ${eur(s.geleend)} geleend</b>${s.leende.map((l) => h`${eur(l.open)} kwam op ${dag(l.datum, R.jaarVan(l.datum) !== jaar())} van ${naam(l.van)}. `)}De melding vervalt als dat potje is aangevuld, of als je het terugboekt.</div>`);
+  if (s.onderBuffer) meldingen.push(h`<div class="kaart aandacht"><b>Onder je buffer</b>Er zit ${eur(s.streef - s.saldo)} minder in dan je buffer van ${eur(s.streef)}.</div>`);
+  if (c.methode === 'eenmalig' && !s.gestopt && (s.gehaald || s.verstreken)) meldingen.push(h`<div class="kaart"><b>${s.gehaald ? `Je doel van ${eur(s.doel)} is gehaald` : 'De einddatum is bereikt'}</b>${s.maand ? `De maandinleg van ${eur(s.maand)} loopt gewoon door, tot jij iets anders kiest.` : 'Er gaat geen maandinleg meer naar dit potje.'}${open ? h`<div class="twee"><a class="knop" href="#/potje/${id}/bewerken">Doel aanpassen</a>${s.maand ? h`<button data-actie="inlegstop" data-id="${id}">Inleg stoppen</button>` : h`<a class="knop" href="#/potje/${id}/stoppen">Potje stoppen</a>`}</div>` : ''}</div>`);
+  const soort = { doorlopend: 'Doorlopend', eenmalig: 'Eenmalig doel', jaarlijks: 'Jaarlijks terugkerend' }[c.methode];
+  const terug = s.gestopt ? '/archief' : '/';
+  return [h`${kop(terug, 'Terug', open ? h`<a class="tekst" href="#/potje/${id}/bewerken">Bewerken</a>` : '')}
+<h1 style="margin-top:12px">${p.naam}</h1><p class="sub">${p.type === 'afschrijving' ? 'Afschrijving' : 'Reservering'}, ${soort.toLowerCase()}, ${eur(s.maand)} per maand</p>
+<p class="groot" style="margin-top:16px">${eur(s.saldo)}</p>${bevroren()}${s.gestopt ? h`<div class="kaart neutraal"><b>Gestopt op ${dag(p.gestopt_op, true)}</b>Dit potje staat in het archief.</div>` : meldingen}
+${open ? h`<div class="drie" style="margin-top:20px"><a class="knop" href="#/boeken?soort=uitgave&potje=${id}">Uitgave</a><a class="knop" href="#/boeken?soort=extra&potje=${id}">Extra inleg</a><a class="knop" style="padding:0 4px" href="#/boeken?soort=overboeking&potje=${id}">Overboeken</a></div>` : ''}
+<h2>In ${jaar()}</h2>${feit('Saldo op 1 januari', eur(s.begin))}${feit('Ingelegd', `${eur(s.inleg)} van ${eur(s.gepland)}`, s.achter ? 'st-tekort' : '')}${feit('Uitgegeven', eur(s.uitgaven))}
+${s.overIn ? feit('Ontvangen van andere potjes', eur(s.overIn)) : ''}${s.overUit ? feit('Overgeboekt naar andere potjes', eur(s.overUit)) : ''}
+${p.type === 'reservering' && c.methode !== 'eenmalig' ? feit('Jaarbudget over', eur(s.jaarbedrag - s.uitgaven)) : ''}
+${s.streef ? feit(s.bereikt ? 'Buffer' : 'Streefbedrag', eur(s.streef) + (s.bereikt ? ', bereikt' : '')) : ''}
+${c.methode === 'eenmalig' && s.doel ? feit('Doel', eur(s.doel)) : ''}${c.datum ? feit(c.methode === 'eenmalig' ? 'Klaar op' : 'Grote uitgave rond', dag(c.datum, true)) : ''}
+${s.prognose?.keer && !s.gestopt ? feit(`Verwacht op ${dag(c.datum)}`, eur(s.prognose.saldo), s.prognose.saldo < s.doel ? 'st-tekort' : '') : ''}
+${p.notitie ? h`<p class="sub" style="margin-top:14px">Notitie: ${p.notitie}</p>` : ''}
+<h2>Boekingen</h2>${(() => { const b = s.boekingen.filter((x) => R.cent(x.bedrag) || R.cent(x.gepland)); return b.length ? b.map((x) => boekingRegel(x, id)) : h`<p class="sub">Nog geen boekingen in ${jaar()}.</p>`; })()}`];
+}
+
+function schermBoeken(q, boekingId) {
+  const st = stand(), b = boekingId && data.boekingen.find((x) => x.id === boekingId);
+  if (boekingId && (!b || b.soort === 'inleg')) return [h`${kop('/boekingen')}<p>Deze boeking bestaat niet meer.</p>`];
+  if (dicht()) return [h`${kop('/')}${bevroren()}`];
+  if (st.potjes.length === 0) return [h`${kop('/')}<p style="margin-top:20px">Maak eerst een potje aan.</p>`];
+  const w = b ? { soort: b.soort, potje: b.potje_id, naar: b.naar_potje_id, bedrag: R.cent(b.bedrag), datum: b.datum, notitie: b.notitie } : { soort: q.get('soort') || 'uitgave', potje: q.get('potje'), naar: null, bedrag: Number(q.get('bedrag')) || 0, datum: klem(vandaag()), notitie: '' };
+  const terug = b ? '/boekingen' : w.potje ? `/potje/${w.potje}` : '/';
+  const vast = b && [b.potje_id, b.naar_potje_id].some((x) => x && st.alle.get(x)?.gestopt);
+  if (vast) return [h`${kop(terug)}<h1 style="margin-top:12px">Boeking</h1><p class="sub" style="margin-top:12px">Deze boeking hoort bij een gestopt potje. Neem dat potje eerst weer in gebruik via het archief.</p>`];
+  return [h`${kopTitel(b ? 'Boeking wijzigen' : 'Nieuwe boeking', terug)}
+<form data-form="boeking" data-id="${b ? b.id : ''}" data-terug="${terug}"><input type="hidden" name="soort" value="${w.soort}">
+<div class="segment">${[['uitgave', 'Uitgave'], ['extra', 'Extra inleg'], ['overboeking', 'Overboeken']].map(([k, t]) => h`<button type="button" data-soort="${k}" aria-pressed="${w.soort === k}">${t}</button>`)}</div>
+<label class="veld" style="margin-top:24px">Bedrag<span class="bedrag">€ <input name="bedrag" inputmode="decimal" autocomplete="off" value="${w.bedrag ? veldgetal(w.bedrag) : ''}" placeholder="0"></span></label>
+<label class="veld"><span data-potlabel>Potje</span><select name="potje" required><option value="">Kies een potje</option>${potOpties(st, w.potje)}</select></label>
+<label class="veld" data-naar>Naar potje<select name="naar"><option value="">Kies een potje</option>${potOpties(st, w.naar)}</select></label>
+<div class="twee"><label class="veld">Datum<input type="date" name="datum" required min="${jaarOpenMin()}" max="${jaarOpenMax()}" value="${w.datum}"></label><label class="veld">Notitie<input name="notitie" maxlength="200" placeholder="Optioneel" value="${w.notitie}"></label></div>
+<div class="kaart" data-uitleg aria-live="polite"></div><div class="duw"></div><p class="fout" role="alert"></p>
+<button class="hoofd">Opslaan</button>${b ? h`<button type="button" class="gevaar" data-actie="wisboeking" data-id="${b.id}">Boeking verwijderen</button>` : ''}</form>`, null, () => {
+    const f = $('form'), ververs = () => {
+      const s = f.soort.value, x = st.alle.get(f.potje.value);
+      $$('[data-soort]').forEach((k) => k.setAttribute('aria-pressed', k.dataset.soort === s));
+      $('[data-naar]').hidden = s !== 'overboeking'; $('[data-naar]').style.display = s === 'overboeking' ? '' : 'none';
+      $('[data-potlabel]').textContent = s === 'overboeking' ? 'Van potje' : 'Potje';
+      $('[data-uitleg]').textContent = s === 'uitgave' ? 'Dit bedrag gaat van het potje af. Je boekt het zelf bij de bank naar je betaalrekening.'
+        : s === 'overboeking' ? 'Telt niet mee als inleg of uitgave. Beide potjes krijgen een melding tot het bedrag is aangevuld.'
+          : x?.uitgeleend ? `Hiermee vul je eerst de ${eur(x.uitgeleend)} aan die naar ${[...new Set(x.leent.map((l) => naam(l.naar)))].join(', ')} ging. Daarna is het extra inleg.`
+            : x?.achter ? `Dit potje loopt ${eur(x.achter)} achter. Extra inleg haalt dat in.` : 'Dit bedrag komt boven op je maandinleg.';
+    };
+    $$('[data-soort]').forEach((k) => k.addEventListener('click', () => { f.soort.value = k.dataset.soort; ververs(); }));
+    f.potje.addEventListener('change', ververs); ververs();
+  }];
+}
+const jaarOpenMin = () => `${Math.min(...data.jaren.filter((j) => !j.afgesloten).map((j) => j.jaar))}-01-01`;
+const jaarOpenMax = () => `${Math.max(...data.jaren.filter((j) => !j.afgesloten).map((j) => j.jaar))}-12-31`;
+
+function schermInleg(periode) {
+  const v = periode ? null : R.volgendeInleg(data, vandaag());
+  if (!periode && !v) return [h`<h1 style="font-size:22px">Inleg</h1><p class="sub" style="margin-top:12px">Er staat geen nieuwe inleg klaar. Alle maanden van ${laatsteJaar()} zijn geboekt of het jaar is afgesloten.</p>`, 'inleg'];
+  const per = periode || v.periode, j = R.jaarVan(per);
+  const regels = periode ? data.boekingen.filter((b) => b.soort === 'inleg' && b.periode === per).map((b) => ({ potje: data.potjes.find((p) => p.id === b.potje_id), gepland: R.cent(b.gepland), bedrag: R.cent(b.bedrag) })).sort((a, b) => a.potje.naam.localeCompare(b.potje.naam, 'nl')) : v.regels;
+  const vast = dicht(j);
+  return [h`${periode ? kop('/boekingen') : ''}<h1 style="font-size:22px">Inleg ${maandnaam(per)} ${j}</h1>
+<p class="sub" style="margin-top:4px">${vast ? `${j} is afgesloten.` : periode ? 'Al geboekt. Pas hier aan wat je werkelijk hebt ingelegd. Zet een bedrag op 0 als je niets hebt ingelegd.' : `De app boekt dit vanzelf op ${dag(v.datum)}. Wijk je deze maand af, pas dan het bedrag aan. Denk ook aan je bankopdracht.`}</p>
+<form data-form="inleg" data-periode="${per}" data-geboekt="${periode ? 1 : ''}" style="margin-top:12px">${regels.map((r) => h`<label class="regel"><span>${r.potje.naam}<span class="klein af" data-normaal></span></span><input name="${r.potje.id}" data-gepland="${r.gepland}" inputmode="decimal" autocomplete="off" value="${veldgetal(r.bedrag)}" ${vast ? h`disabled` : ''}></label>`)}
+<div class="rij" style="margin-top:20px;align-items:baseline"><span class="sub">Totaal</span><b style="font-size:26px" data-totaal></b></div><p class="fout" role="alert"></p>${vast ? '' : h`<button class="hoofd">Bewaren</button>`}</form>`, periode ? null : 'inleg', () => {
+    const f = $('form'), tel = () => {
+      let t = 0;
+      for (const i of $$('input[data-gepland]', f)) { const c = lees(i.value), g = Number(i.dataset.gepland); t += c || 0; $('[data-normaal]', i.parentElement).textContent = c !== g ? `Gepland ${eur(g)}` : ''; }
+      $('[data-totaal]').textContent = eur(t);
+    };
+    f.addEventListener('input', tel); tel();
+  }];
+}
+
+function schermBoekingen() {
+  const j = jaar(), per = `${j}-`, f = bfilter;
+  let rij = data.boekingen.filter((b) => b.datum.startsWith(per) && (!f.potje || b.potje_id === f.potje || b.naar_potje_id === f.potje) && (!f.soort || b.soort === f.soort));
+  const maanden = new Map();
+  for (const b of rij.sort((a, b) => b.datum.localeCompare(a.datum) || String(b.created_at).localeCompare(String(a.created_at)))) {
+    const m = b.datum.slice(0, 7); if (!maanden.has(m)) maanden.set(m, []);
+    maanden.get(m).push(b);
+  }
+  const maand = ([m, bs]) => {
+    const inleg = bs.filter((b) => b.soort === 'inleg'), uit = []; let gehad = false;
+    for (const b of bs) {
+      if (b.soort !== 'inleg') { uit.push(boekingRegel(b, f.potje || undefined)); continue; }
+      if (f.potje) { if (R.cent(b.bedrag) || R.cent(b.gepland)) uit.push(boekingRegel(b, f.potje)); continue; }
+      if (gehad) continue; gehad = true;
+      const som = inleg.reduce((t, x) => t + R.cent(x.bedrag), 0), anders = inleg.filter((x) => R.cent(x.bedrag) !== R.cent(x.gepland));
+      const tekst = anders.length ? anders.map((x) => `${naam(x.potje_id)} ${eur(R.cent(x.bedrag))} van ${eur(R.cent(x.gepland))}`).join(', ') : 'volgens plan';
+      uit.push(h`<a class="boeking" href="#/inleg/${b.periode}"><span><b>Maandinleg</b><span class="klein">${dag(b.datum)}, ${tekst}</span></span><span class="st-koers">+ ${eur(som)}</span></a>`);
+    }
+    return uit.length ? h`<h2 style="font-size:15px;color:var(--grijs)">${maandnaam(m)[0].toUpperCase() + maandnaam(m).slice(1)} ${m.slice(0, 4)}</h2>${uit}` : '';
+  };
+  const potjes = [...stand().alle.values()].map((s) => s.potje).sort((a, b) => a.naam.localeCompare(b.naam, 'nl'));
+  const opt = (w, t, g) => h`<option value="${w}" ${w === g ? h`selected` : ''}>${t}</option>`;
+  return [h`<h1 style="font-size:22px">Boekingen ${j}</h1>${bevroren()}<div class="twee"><select data-bf="potje" aria-label="Filter op potje">${opt('', 'Alle potjes', f.potje)}${potjes.map((p) => opt(p.id, p.naam, f.potje))}</select><select data-bf="soort" aria-label="Filter op soort">${[['', 'Alle soorten'], ['inleg', 'Maandinleg'], ['extra', 'Extra inleg'], ['uitgave', 'Uitgave'], ['overboeking', 'Overboeking']].map(([w, t]) => opt(w, t, f.soort))}</select></div>
+${maanden.size ? [...maanden].map(maand) : h`<p class="sub" style="margin-top:24px">Geen boekingen gevonden.</p>`}${maanden.size && !dicht() ? h`<p class="sub" style="margin-top:16px">Tik op een boeking om hem te wijzigen of te verwijderen.</p>` : ''}`, 'boekingen'];
+}
+
+function schermBewerken(id) {
+  const nieuw = !id, st = stand(), s = nieuw ? null : st.alle.get(id);
+  if (dicht() || (!nieuw && (!s || s.gestopt))) return [h`${kop('/')}${bevroren() || h`<p>Dit potje kun je nu niet bewerken.</p>`}`];
+  const p = s?.potje || { naam: '', type: 'reservering', notitie: '', startsaldo: 0, startdatum: klem(vandaag()) };
+  const c = s?.config || { methode: 'doorlopend', maandbedrag: 0, jaarbedrag: 0, streefbedrag: 0, doelbedrag: 0, datum: null };
+  const startVast = !nieuw && dicht(R.jaarVan(p.startdatum));
+  const v = (n) => n ? veldgetal(R.cent(n)) : '';
+  return [h`${kopTitel(nieuw ? 'Nieuw potje' : 'Potje bewerken', nieuw ? '/' : `/potje/${id}`)}
+<form data-form="potje" data-id="${id || ''}">
+<label class="veld">Naam<input name="naam" required maxlength="80" autocomplete="off" value="${p.naam}"></label>
+<label class="veld">Type<select name="type"><option value="reservering">Reservering</option><option value="afschrijving" ${p.type === 'afschrijving' ? h`selected` : ''}>Afschrijving</option></select></label>
+<fieldset><legend>Hoe spaar je?</legend><div class="keuzes">${[['doorlopend', 'Doorlopend', 'Het hele jaar, zonder vaste datum'], ['eenmalig', 'Eenmalig doel', 'Bedrag klaar op een datum'], ['jaarlijks', 'Jaarlijks terugkerend', 'Het hele jaar, met een grote uitgave rond een datum']].map(([w, t, u]) => h`<label><input type="radio" name="methode" value="${w}" ${c.methode === w ? h`checked` : ''}><span><b>${t}</b><span class="klein" style="display:block">${u}</span></span></label>`)}</div></fieldset>
+<div class="twee"><label class="veld" data-doel>Doelbedrag (€)<input name="doel" inputmode="decimal" autocomplete="off" value="${v(c.doelbedrag)}" placeholder="0"></label><label class="veld" data-datum><span data-datumlabel>Klaar op</span><input type="date" name="datum" value="${c.datum || ''}"></label></div>
+<fieldset><legend>Hoeveel leg je in${nieuw ? '' : ` in ${jaar()}`}? Vul één van de twee in.</legend><div class="twee" style="margin-top:0"><label class="veld">Per maand (€)<input name="maand" inputmode="decimal" autocomplete="off" value="${v(c.maandbedrag)}" placeholder="0"></label><label class="veld">Per jaar (€)<input name="jaar" inputmode="decimal" autocomplete="off" value="${v(c.jaarbedrag)}" placeholder="0"></label></div></fieldset>
+<p class="sub" style="margin-top:8px" data-som aria-live="polite"></p>
+<div class="kaart" data-prognose></div>
+<div class="twee"><label class="veld" data-streef>Streefbedrag (€)<input name="streef" inputmode="decimal" autocomplete="off" value="${v(c.streefbedrag)}" placeholder="Geen"></label><label class="veld">Startsaldo (€)<input name="start" inputmode="decimal" autocomplete="off" value="${v(p.startsaldo)}" placeholder="0" ${startVast ? h`disabled` : ''}></label></div>
+${nieuw ? h`<label class="veld">Startdatum<input type="date" name="startdatum" required min="${jaar()}-01-01" max="${jaar()}-12-31" value="${p.startdatum}"></label>` : h`<p class="klein" style="margin-top:8px">Startsaldo geldt op ${dag(p.startdatum, true)}. Is het streefbedrag bereikt, dan is het je buffer.</p>`}
+<label class="veld">Notitie<textarea name="notitie" maxlength="500">${p.notitie}</textarea></label>
+<p class="klein" style="margin-top:12px">Een nieuw maandbedrag geldt vanaf de volgende inleg. Wat al geboekt is, verandert niet.</p>
+<div class="duw"></div><p class="fout" role="alert"></p><button class="hoofd">Opslaan</button>${nieuw ? '' : h`<a class="knop gevaar" href="#/potje/${id}/stoppen">Stoppen met dit potje</a>`}</form>`, null, () => {
+    const f = $('form');
+    const toon = (sel, aan) => { $(sel).style.display = aan ? '' : 'none'; };
+    const ververs = () => {
+      const m = f.methode.value, mc = lees(f.maand.value), jc = lees(f.jaar.value), doel = lees(f.doel.value) || 0;
+      toon('[data-doel]', m === 'eenmalig'); toon('[data-datum]', m !== 'doorlopend');
+      $('[data-doel]').parentElement.style.display = m === 'doorlopend' ? 'none' : '';
+      $('[data-datumlabel]').textContent = m === 'eenmalig' ? 'Klaar op' : 'Grote uitgave rond';
+      $('[data-som]').textContent = mc === null || jc === null ? 'Vul een geldig bedrag in, bijvoorbeeld 12,50.' : `${eur(mc)} per maand is ${eur(jc)} per jaar`;
+      let t = '';
+      if (m === 'eenmalig' && f.datum.value && doel && mc !== null) {
+        const b = s || { potje: { id: '', inleg_vanaf: f.startdatum?.value || '' }, saldo: 0 }, start = lees(f.start.value) || 0;
+        const saldo = b.saldo - (s ? R.cent(p.startsaldo) : 0) + start;
+        const pr = R.prognose(data, { ...b, saldo, doel }, jaar(), vandaag(), mc, f.datum.value);
+        t = `Op ${dag(f.datum.value, true)} staat er naar verwachting ${eur(pr.saldo)}. ` + (pr.saldo >= doel ? 'Daarmee haal je je doel.' : pr.keer ? `Dat is ${eur(doel - pr.saldo)} te weinig. Vanaf ${eur(pr.nodig)} per maand haal je het.` : 'Er komt geen maandinleg meer voor die datum.');
+      }
+      $('[data-prognose]').textContent = t; toon('[data-prognose]', t);
+    };
+    f.maand.addEventListener('input', () => { const x = lees(f.maand.value); if (x !== null) f.jaar.value = x ? veldgetal(x * 12) : ''; });
+    f.jaar.addEventListener('input', () => { const x = lees(f.jaar.value); if (x !== null) f.maand.value = x ? veldgetal(Math.round(x / 12)) : ''; });
+    f.addEventListener('input', ververs); ververs();
+  }];
+}
+
+function schermStoppen(id) {
+  const st = stand(laatsteJaar()), s = st.alle.get(id), l = laatsteJaar();
+  const terug = `/potje/${id}`;
+  if (!s || s.gestopt || dicht(l)) return [h`${kop('/')}<p style="margin-top:20px">Dit potje kun je nu niet stoppen.</p>`];
+  const leeg = s.saldo === 0, geen = !data.boekingen.some((b) => b.potje_id === id || b.naar_potje_id === id);
+  return [h`${kop(terug, 'Annuleren')}<h1 style="margin-top:12px">Stoppen met ${s.potje.naam}</h1><p class="groot" style="margin-top:16px">${eur(s.saldo)}</p>
+${leeg ? h`<div class="kaart"><b>Het potje is leeg</b>Na het stoppen verdwijnt het uit je overzicht en uit de maandinleg. In het archief blijven alle boekingen terug te zien.</div><p class="fout" role="alert"></p><button class="hoofd" data-actie="stop" data-id="${id}">Stoppen met dit potje</button>`
+    : s.saldo < 0 ? h`<div class="kaart tekort"><b>Dit potje staat in de min</b>Vul het eerst aan tot € 0. Daarna kun je stoppen.</div><a class="knop hoofd" style="margin-top:20px" href="#/boeken?soort=extra&potje=${id}&bedrag=${-s.saldo}">${eur(-s.saldo)} aanvullen</a>`
+      : h`<h2>Maak het potje eerst leeg</h2><form data-form="leeg" data-id="${id}"><label class="veld">Resterende ${eur(s.saldo)} naar<select name="naar"><option value="">Mijn betaalrekening</option>${st.potjes.filter((x) => x.potje.id !== id).sort((a, b) => a.potje.naam.localeCompare(b.potje.naam, 'nl')).map((x) => h`<option value="${x.potje.id}">${x.potje.naam}</option>`)}</select></label><p class="sub" style="margin-top:10px">Naar een ander potje is dit een overboeking zonder melding: er hoeft niets te worden aangevuld. Naar je betaalrekening telt het als uitgave.</p><p class="fout" role="alert"></p><button class="hoofd">${eur(s.saldo)} overboeken</button></form>`}
+${geen ? h`<button class="gevaar" data-actie="wispotje" data-id="${id}">Per ongeluk gemaakt? Potje verwijderen</button>` : ''}`];
+}
+
+function schermInstellingen() {
+  const s = data.instellingen, j = jarenOp().reverse(), nu = R.jaarVan(vandaag()), l = laatsteJaar();
+  return [h`${kop('/')}<h1 style="margin-top:12px">Instellingen</h1>
+<label class="veld" style="margin-top:24px">Jaar in beeld<select data-inst="jaar">${j.map((x) => h`<option ${x.jaar === jaar() ? h`selected` : ''}>${x.jaar}</option>`)}</select></label>
+<label class="veld">Vaste dag voor de maandinleg<select data-inst="dag">${Array.from({ length: 28 }, (_, i) => i + 1).concat(31).map((d) => h`<option value="${d}" ${d === s.stortdag ? h`selected` : ''}>${d === 31 ? 'Laatste dag van de maand' : `${d}e van de maand`}</option>`)}</select></label>
+<p class="sub" style="margin-top:8px">Geldt vanaf de volgende inleg. Wat al geboekt is, verandert niet.</p>
+<h2>Jaren</h2>${j.map((x) => h`<div class="regel" style="padding:8px 0"><span><b style="font-size:17px">${x.jaar}</b><span class="klein">${x.afgesloten ? 'Afgesloten, alleen bekijken' : 'Open'}</span></span><button data-actie="jaar" data-jaar="${x.jaar}">${x.afgesloten ? 'Heropenen' : 'Afsluiten'}</button></div>`)}
+${nu >= l ? h`<a class="knop breed" style="margin-top:12px" href="#/nieuwjaar">${l + 1} starten</a>` : ''}
+<p class="sub" style="margin-top:12px">Een afgesloten jaar kun je bekijken, maar niet wijzigen. Pas je een heropend jaar aan, dan schuiven de startsaldi van het volgende jaar mee.</p>
+<h2>Overig</h2><a class="boeking" href="#/archief"><b>Archief met gestopte potjes</b></a><button class="boeking" data-actie="kopie"><b>Reservekopie downloaden</b></button><button class="boeking" data-actie="terugzetten"><b>Reservekopie terugzetten</b></button><button class="boeking" data-actie="uit"><b>${db.demo ? 'Stoppen met oefenen' : 'Uitloggen'}</b></button>
+<input type="file" accept=".json,application/json" data-bestand hidden><p class="klein" style="margin-top:20px">Spaarpotjes ${VERSIE}</p>`];
+}
+
+function schermArchief() {
+  const p = data.potjes.filter((x) => x.gestopt_op).sort((a, b) => a.naam.localeCompare(b.naam, 'nl'));
+  return [h`${kop('/instellingen')}<h1 style="margin:12px 0">Archief</h1>${p.length ? p.map((x) => h`<div class="regel" style="padding:8px 0"><button data-actie="bekijk" data-id="${x.id}" style="border:0;padding:0;text-align:left;justify-content:flex-start;flex-grow:1"><span><b>${x.naam}</b><span class="klein">Gestopt op ${dag(x.gestopt_op, true)}</span></span></button><button data-actie="hergebruik" data-id="${x.id}">Weer gebruiken</button></div>`) : h`<p class="sub">Nog geen gestopte potjes.</p>`}`];
+}
+
+function schermNieuwJaar() {
+  const l = laatsteJaar(), n = l + 1, st = stand(l), rij = [...st.potjes].sort((a, b) => a.potje.naam.localeCompare(b.potje.naam, 'nl'));
+  if (R.jaarVan(vandaag()) < l) return [h`${kop('/instellingen')}<p style="margin-top:20px">${n} starten kan vanaf 1 januari ${l}.</p>`];
+  return [h`<div class="balk"><h1 style="font-size:20px">Naar ${n}</h1><a class="tekst" href="#/">Later</a></div><p class="sub">Je eindsaldi worden de startsaldi van ${n}. Loop de jaarbedragen na. ${l} blijft open tot je het afsluit.</p>
+${st.leningen.length ? h`<div class="kaart aandacht"><b>${st.leningen.length === 1 ? '1 melding gaat' : `${st.leningen.length} meldingen gaan`} mee</b>${st.leningen.map((x) => h`${naam(x.van)}: ${eur(x.open)} aan te vullen, geleend aan ${naam(x.naar)}. `)}</div>` : ''}
+<form data-form="nieuwjaar"><div class="rij klein" style="margin-top:20px"><span>Potje</span><span>Jaarbedrag ${n}</span></div>${rij.map((s) => h`<label class="regel"><span>${s.potje.naam}<span class="klein" data-pm></span></span><input name="${s.potje.id}" inputmode="decimal" autocomplete="off" value="${veldgetal(s.jaarbedrag)}"></label>`)}<p class="fout" role="alert"></p><button class="hoofd">${n} starten</button></form>`, null, () => {
+    const f = $('form'), t = () => $$('.regel input', f).forEach((i) => { const c = lees(i.value); $('[data-pm]', i.parentElement).textContent = c === null ? 'Ongeldig bedrag' : `${eur(Math.round(c / 12))} per maand`; });
+    f.addEventListener('input', t); t();
+  }];
+}
+
+const schermBegin = () => [h`<h1 style="margin-top:48px">Welkom</h1><p class="sub" style="margin-top:6px">Er staan nog geen potjes in de app.</p>
+<div class="kaart"><b>Je potjes uit Excel</b>Kies het bestand startgegevens.json. Daarna staan je potjes en startsaldi klaar.<button class="hoofd" data-actie="terugzetten">Bestand kiezen</button></div><input type="file" accept=".json,application/json" data-bestand hidden>
+<h2>Of begin leeg</h2><form data-form="leegbegin" style="flex-grow:0"><label class="veld" style="margin-top:4px">Jaar<input name="jaar" type="number" min="2000" max="2100" value="${R.jaarVan(vandaag())}"></label><p class="fout" role="alert"></p><button class="breed">Leeg beginnen</button></form><button class="gevaar" data-actie="uit">Uitloggen</button>`];
+
+const schermLogin = () => [h`<h1 style="margin-top:72px">Spaarpotjes</h1><p class="sub" style="margin-top:6px">Log één keer in op dit apparaat. Daarna opent de app direct met je potjes.</p>
+<form data-form="login" style="margin-top:16px"><label class="veld">E-mailadres<input name="email" type="email" required autocomplete="username"></label><label class="veld">Wachtwoord<input name="ww" type="password" required autocomplete="current-password"></label><p class="fout" role="alert"></p><button class="hoofd">Inloggen</button></form>`];
+const schermNietIngesteld = () => [h`<h1 style="margin-top:72px">Bijna klaar</h1><p class="sub" style="margin-top:8px">De app is nog niet verbonden met Supabase. Vul de twee waarden in het bestand config.js in, zoals in de handleiding staat.</p><button class="hoofd" style="margin-top:24px" data-actie="oefen">Alvast rondkijken met voorbeeldpotjes</button><p class="klein" style="margin-top:10px">Wat je daar invult, wordt niet bewaard.</p>`];
+
+// ---------- tekenen ----------
+function kies() {
+  if (!db) return schermNietIngesteld();
+  if (!data) return schermLogin();
+  if (!data.jaren.length) return schermBegin();
+  const [pad, vraag = ''] = (location.hash.slice(1) || '/').split('?'), d = pad.split('/').slice(1), q = new URLSearchParams(vraag);
+  if (d[0] === 'potje') return d[1] === 'nieuw' ? schermBewerken() : d[2] === 'bewerken' ? schermBewerken(d[1]) : d[2] === 'stoppen' ? schermStoppen(d[1]) : schermPotje(d[1]);
+  if (d[0] === 'boeken') return schermBoeken(q);
+  if (d[0] === 'boeking') return schermBoeken(q, d[1]);
+  if (d[0] === 'inleg') return schermInleg(/^\d{4}-\d{2}$/.test(d[1]) ? d[1] : null);
+  if (d[0] === 'boekingen') return schermBoekingen();
+  if (d[0] === 'instellingen') return schermInstellingen();
+  if (d[0] === 'archief') return schermArchief();
+  if (d[0] === 'nieuwjaar') return schermNieuwJaar();
+  return schermOverzicht();
+}
+function teken() {
+  const [inhoud, tab, na] = kies();
+  app.className = tab ? 'metnav' : '';
+  app.innerHTML = (db?.demo ? '<div class="oefen">Oefenversie: niets wordt bewaard</div>' : '') + inhoud + (tab ? nav(tab) : '');
+  na?.();
+}
+window.addEventListener('hashchange', () => { teken(); window.scrollTo(0, 0); });
+
+// ---------- acties ----------
+const formulieren = {
+  async login(f) { await db.login(f.email.value.trim(), f.ww.value); navigator.storage?.persist?.(); },
+  async leegbegin(f) { const j = Number(f.jaar.value); if (!(j >= 2000 && j <= 2100)) throw new Error('Vul een geldig jaar in.'); await db.rpc('start_jaar', { p_jaar: j, p_potjes: [] }); },
+  async boeking(f) {
+    const c = eis(f.bedrag.value, 'Bedrag'), soort = f.soort.value, oud = data.boekingen.find((b) => b.id === f.dataset.id);
+    if (!c) throw new Error('Vul een bedrag in.');
+    if (soort === 'overboeking' && !f.naar.value) throw new Error('Kies naar welk potje het geld gaat.');
+    if (soort === 'overboeking' && f.naar.value === f.potje.value) throw new Error('Kies twee verschillende potjes.');
+    const j = R.jaarVan(f.datum.value);
+    if (!data.jaren.some((x) => x.jaar === j)) throw new Error(`${j} is nog niet gestart in de app.`);
+    if (dicht(j)) throw new Error(`${j} is afgesloten. Heropen het eerst bij Instellingen.`);
+    for (const id of [f.potje.value, soort === 'overboeking' && f.naar.value]) if (id) { const p = data.potjes.find((x) => x.id === id); if (f.datum.value < p.startdatum) throw new Error(`${p.naam} begint pas op ${dag(p.startdatum, true)}.`); }
+    if (!oud && soort !== 'extra' && c > stand(laatsteJaar()).alle.get(f.potje.value).saldo && !confirm('Er zit minder in dit potje dan dit bedrag. Het potje komt dan in de min. Toch opslaan?')) return false;
+    await db.bewaar('boekingen', [{ id: oud?.id || nieuwId(), datum: f.datum.value, soort, potje_id: f.potje.value, naar_potje_id: soort === 'overboeking' ? f.naar.value : null, bedrag: c / 100, notitie: f.notitie.value.trim(), melding: oud ? oud.melding : true }]);
+  },
+  async inleg(f) {
+    const per = f.dataset.periode, regels = $$('input[data-gepland]', f).map((i) => ({ id: i.name, c: eis(i.value, naam(i.name)), g: Number(i.dataset.gepland) }));
+    if (f.dataset.geboekt) {
+      const rijen = data.boekingen.filter((b) => b.periode === per).map((b) => ({ b, c: regels.find((r) => r.id === b.potje_id).c })).filter((x) => x.c !== R.cent(x.b.bedrag)).map((x) => ({ ...x.b, bedrag: x.c / 100 }));
+      if (rijen.length) await db.bewaar('boekingen', rijen);
+      return;
+    }
+    const plan = regels.filter((r) => r.c !== r.g).map((r) => ({ potje_id: r.id, periode: per, bedrag: r.c / 100 }));
+    if (plan.length) await db.bewaar('inleg_plan', plan);
+    for (const r of regels) if (r.c === r.g && R.planVan(data, r.id, per)) await db.wis('inleg_plan', { potje_id: r.id, periode: per });
+  },
+  async potje(f) {
+    const id = f.dataset.id, oud = data.potjes.find((p) => p.id === id), m = f.methode.value;
+    if (!f.naam.value.trim()) throw new Error('Geef het potje een naam.');
+    if (data.potjes.some((p) => p.id !== id && !p.gestopt_op && p.naam.toLowerCase() === f.naam.value.trim().toLowerCase())) throw new Error('Er is al een potje met deze naam.');
+    const c = { methode: m, maandbedrag: eis(f.maand.value, 'Maandbedrag') / 100, jaarbedrag: eis(f.jaar.value, 'Jaarbedrag') / 100, streefbedrag: eis(f.streef.value, 'Streefbedrag') / 100, doelbedrag: m === 'eenmalig' ? eis(f.doel.value, 'Doelbedrag') / 100 : 0, datum: m === 'doorlopend' ? null : f.datum.value || null };
+    if (m === 'eenmalig' && (!c.doelbedrag || !c.datum)) throw new Error('Vul bij een eenmalig doel het bedrag en de datum in.');
+    const start = oud ? oud.startdatum : f.startdatum.value;
+    const potje = { id: id || nieuwId(), naam: f.naam.value.trim(), type: f.type.value, notitie: f.notitie.value.trim(), startsaldo: eis(f.start.value, 'Startsaldo') / 100, startdatum: start, inleg_vanaf: oud ? oud.inleg_vanaf : start, gestopt_op: oud ? oud.gestopt_op : null };
+    const jaren = oud ? [jaar()] : data.jaren.filter((j) => !j.afgesloten && j.jaar >= R.jaarVan(start)).map((j) => j.jaar);
+    await db.rpc('bewaar_potje', { p_potje: potje, p_jaren: jaren.map((j) => ({ ...c, jaar: j })) });
+  },
+  async leeg(f) {
+    const s = stand(laatsteJaar()).alle.get(f.dataset.id), naar = f.naar.value || null;
+    await db.bewaar('boekingen', [{ id: nieuwId(), datum: klem(vandaag(), laatsteJaar()), soort: naar ? 'overboeking' : 'uitgave', potje_id: f.dataset.id, naar_potje_id: naar, bedrag: s.saldo / 100, melding: false, notitie: 'Potje leeggemaakt' }]);
+  },
+  async nieuwjaar(f) {
+    const l = laatsteJaar(), st = stand(l);
+    const rijen = st.potjes.map((s) => {
+      const c = eis(f.elements[s.potje.id].value, s.potje.naam), k = s.config;
+      return { potje_id: s.potje.id, methode: k.methode, maandbedrag: (c === s.jaarbedrag ? s.maand : Math.round(c / 12)) / 100, jaarbedrag: c / 100, streefbedrag: k.streefbedrag, doelbedrag: k.doelbedrag, datum: k.methode === 'jaarlijks' && k.datum ? R.stortdatum(R.jaarVan(k.datum) + 1, Number(k.datum.slice(5, 7)), Number(k.datum.slice(8, 10))) : k.datum };
+    });
+    await db.rpc('start_jaar', { p_jaar: l + 1, p_potjes: rijen });
+  }
+};
+const KLAAR = { boeking: 'Boeking opgeslagen', inleg: 'Inleg bewaard', potje: 'Potje opgeslagen', leeg: 'Potje is leeg', nieuwjaar: 'Nieuw jaar gestart' };
+document.addEventListener('submit', (e) => {
+  e.preventDefault();
+  const f = e.target, n = f.dataset.form;
+  const naar = { boeking: f.dataset.terug, inleg: f.dataset.geboekt ? '/boekingen' : '/', potje: f.dataset.id ? `/potje/${f.dataset.id}` : '/', leeg: undefined, nieuwjaar: '/', login: '/', leegbegin: '/' }[n];
+  doe(() => formulieren[n](f), KLAAR[n], naar);
+});
+
+const acties = {
+  async oefen() { db = oefenDb(vandaag()); await herlaad(); ga('/', true); },
+  uit() { if (!db.demo && !confirm('Uitloggen op dit apparaat?')) return; db.uit().finally(() => { data = null; db = ingesteld ? echteDb() : null; ga('/', true); }); },
+  wisboeking(k) { if (confirm('Deze boeking verwijderen? Dit kan niet ongedaan worden gemaakt.')) doe(() => db.wis('boekingen', { id: k.dataset.id }), 'Boeking verwijderd', '/boekingen'); },
+  wispotje(k) { if (confirm('Dit potje helemaal verwijderen? Dit kan niet ongedaan worden gemaakt.')) doe(() => db.wis('potjes', { id: k.dataset.id }), 'Potje verwijderd', '/'); },
+  inlegstop(k) {
+    const s = stand().alle.get(k.dataset.id), { ontbreekt, ...c } = s.config;
+    doe(() => db.bewaar('potje_jaar', [{ ...c, maandbedrag: 0, jaarbedrag: 0 }]), 'De maandinleg voor dit potje is gestopt');
+  },
+  stop(k) {
+    const p = data.potjes.find((x) => x.id === k.dataset.id);
+    doe(() => db.rpc('bewaar_potje', { p_potje: { ...p, gestopt_op: klem(vandaag(), laatsteJaar()) }, p_jaren: [] }), `${p.naam} staat in het archief`, '/');
+  },
+  hergebruik(k) {
+    const p = data.potjes.find((x) => x.id === k.dataset.id), l = laatsteJaar(), v = klem(vandaag(), l);
+    if (dicht(l)) return toast(`${l} is afgesloten. Heropen het eerst.`);
+    const oud = data.potje_jaar.filter((c) => c.potje_id === p.id).sort((a, b) => b.jaar - a.jaar)[0];
+    doe(() => db.rpc('bewaar_potje', { p_potje: { ...p, gestopt_op: null, inleg_vanaf: v > p.startdatum ? v : p.startdatum }, p_jaren: oud && oud.jaar !== l ? [{ ...oud, jaar: l }] : [] }), `${p.naam} doet weer mee`, '/');
+  },
+  bekijk(k) { const p = data.potjes.find((x) => x.id === k.dataset.id); doe(() => db.bewaar('instellingen', [{ stortdag: data.instellingen.stortdag, jaar_in_beeld: R.jaarVan(p.gestopt_op) }]), '', `/potje/${p.id}`, false); },
+  jaar(k) {
+    const j = Number(k.dataset.jaar), nu = dicht(j);
+    if (nu) {
+      const later = data.jaren.find((x) => x.jaar > j && x.afgesloten);
+      if (later) return toast(`Heropen eerst ${later.jaar}: de startsaldi daarvan hangen af van ${j}.`);
+    } else {
+      const eerder = data.jaren.find((x) => x.jaar < j && !x.afgesloten);
+      if (eerder) return toast(`Sluit eerst ${eerder.jaar} af.`);
+      const open = R.stortdatum(j, 12, data.instellingen.stortdag) > vandaag();
+      if (!confirm(`${j} afsluiten?${open ? ` Let op: de maandinleg die in ${j} nog moet komen, wordt dan niet geboekt.` : ''} Je kunt het jaar later weer openen.`)) return;
+    }
+    doe(() => db.bewaar('jaren', [{ jaar: j, afgesloten: !nu }]), nu ? `${j} is weer open` : `${j} is afgesloten`);
+  },
+  kopie() {
+    const schoon = (r) => r.map(({ user_id, ...x }) => x), { user_id, ...inst } = data.instellingen;
+    const o = { app: 'spaarpotjes', versie: 1, gemaakt: new Date().toISOString(), instellingen: inst, ...Object.fromEntries(['jaren', 'potjes', 'potje_jaar', 'boekingen', 'inleg_plan'].map((t) => [t, schoon(data[t])])) };
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(o, null, 1)], { type: 'application/json' })); a.download = `spaarpotjes-${vandaag()}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  },
+  terugzetten() { $('[data-bestand]').click(); }
+};
+document.addEventListener('click', (e) => {
+  const k = e.target.closest('[data-actie]'); if (k && !bezig) return acties[k.dataset.actie](k);
+  const f = e.target.closest('[data-filter]'); if (f) { filter = f.dataset.filter; teken(); }
+});
+document.addEventListener('change', async (e) => {
+  const t = e.target;
+  if (t.dataset.bf) { bfilter[t.dataset.bf] = t.value; teken(); }
+  if (t.dataset.inst === 'jaar') doe(() => db.bewaar('instellingen', [{ stortdag: data.instellingen.stortdag, jaar_in_beeld: Number(t.value) }]), `Je ziet nu ${t.value}`);
+  if (t.dataset.inst === 'dag') {
+    const d = Number(t.value), extra = R.teBoeken({ ...data, instellingen: { ...data.instellingen, stortdag: d } }, vandaag());
+    if (extra.length && !confirm(`Op deze dag had de inleg van ${maandnaam(extra[0].periode)} al moeten gebeuren. De app boekt die dan meteen. Doorgaan?`)) return teken();
+    doe(() => db.bewaar('instellingen', [{ stortdag: d, jaar_in_beeld: jaar() }]), 'Inlegdag gewijzigd');
+  }
+  if ('bestand' in t.dataset && t.files[0]) {
+    let o; try { o = JSON.parse(await t.files[0].text()); } catch { o = null; }
+    t.value = '';
+    if (o?.app !== 'spaarpotjes' || !Array.isArray(o.potjes)) return toast('Dit is geen bestand van Spaarpotjes.');
+    if (data.potjes.length && !confirm(`Alles wat nu in de app staat, wordt vervangen door dit bestand (${o.potjes.length} potjes, ${o.boekingen.length} boekingen). Doorgaan?`)) return;
+    doe(() => db.rpc('terugzetten', { p: o }), `${o.potjes.length} potjes ingelezen`, '/');
+  }
+});
+// Na een tijdje terug in de app: ververs, maar nooit terwijl er een formulier open staat.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && data && !db.demo && !bezig && Date.now() - geladenOp > 60000 && !$('form')) herlaad().then(teken).catch(() => {});
+});
+
+// ---------- start ----------
+async function begin() {
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  if (!ingesteld) return teken();
+  db = echteDb();
+  try { if (await db.sessie()) await herlaad(); teken(); } catch (e) {
+    console.error(e);
+    app.innerHTML = h`<div style="margin:auto;text-align:center"><p>${foutTekst(e)}</p><button style="margin-top:16px" id="opnieuw">Opnieuw proberen</button> <button style="margin-top:16px" data-actie="uit">Uitloggen</button></div>`.s;
+    $('#opnieuw').addEventListener('click', () => location.reload());
+  }
+}
+begin();

@@ -1,0 +1,48 @@
+@font-face{font-family:Inter;src:url(lib/inter.woff2) format('woff2');font-weight:100 900;font-display:swap}
+:root{--inkt:#1b2426;--grijs:#566366;--lijn:#e6eaeb;--rand:#9aa6a9;--accent:#0f4c5c;--accentbg:#e6eff1;--rood:#a3291c;--oranje:#8a5200}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:#eef1f2;color:var(--inkt);font:16px/1.4 Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:480px;min-height:100dvh;margin:0 auto;background:#fff;padding:16px 20px calc(24px + env(safe-area-inset-bottom));display:flex;flex-direction:column}
+main.metnav{padding-bottom:calc(100px + env(safe-area-inset-bottom))}
+h1{margin:0;font-size:26px;line-height:1.2;overflow-wrap:anywhere}h2{margin:28px 0 4px;font-size:17px}p{margin:0}
+a{color:var(--accent)}button,input,select,textarea{font:inherit;color:inherit}
+button,.knop{cursor:pointer;min-height:44px;border-radius:10px;border:1px solid var(--accent);background:#fff;color:var(--accent);font-weight:600;font-size:15px;padding:0 14px;display:inline-flex;align-items:center;justify-content:center;text-decoration:none;text-align:center}
+.hoofd{min-height:54px;border-radius:12px;background:var(--accent);color:#fff;font-size:17px;width:100%}
+.breed{width:100%;min-height:50px}.gevaar{border-color:transparent;color:var(--rood);width:100%;margin-top:8px}
+button:disabled{opacity:.55}:focus-visible{outline:3px solid #6fa3b1;outline-offset:2px}
+.balk{display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:44px}
+.balk a.tekst{padding:11px 0;font-size:15px;font-weight:500;text-decoration:none}
+.sub{font-size:14px;color:var(--grijs)}.klein{font-size:13px;color:var(--grijs)}
+.groot{font-size:44px;font-weight:700;letter-spacing:-1px;line-height:1.1;margin-top:4px;white-space:nowrap}
+.licht{border-color:#c9d1d3;color:var(--inkt)}.icoon{width:44px;padding:0}
+.drie{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.twee{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.cijfers{margin-top:16px;border-block:1px solid #dde3e4;padding:12px 0}.cijfers b{display:block;font-size:17px;font-weight:600}
+.kaart{margin-top:16px;padding:14px 16px;border-radius:12px;background:var(--accentbg);color:var(--accent);font-size:14px;line-height:1.45}
+.kaart b{display:block;font-size:16px;font-weight:600;margin-bottom:2px}
+.kaart.link{display:flex;justify-content:space-between;align-items:center;gap:12px;text-decoration:none}
+.kaart.tekort{background:#fbeae7;color:#7d1f14}.kaart.aandacht{background:#fdf1dc;color:#6b3f00}.kaart.neutraal{background:#eef1f2;color:#3f4b4e}
+.kaart button,.kaart .knop{margin-top:10px}
+.chips{display:flex;gap:8px;margin:20px 0 8px;flex-wrap:wrap}.chips button{border-radius:22px;border-color:#c9d1d3;color:var(--inkt);font-weight:500;font-size:14px}.chips [aria-pressed=true]{background:var(--inkt);color:#fff;border-color:var(--inkt)}
+.potje{display:flex;flex-direction:column;gap:6px;padding:11px 0;border-bottom:1px solid var(--lijn);text-decoration:none;color:inherit}
+.rij{display:flex;justify-content:space-between;gap:12px}.rij>:last-child{white-space:nowrap}.rij>:first-child{min-width:0;overflow-wrap:anywhere}
+.meter{height:5px;border-radius:3px;background:#e3e8e9;overflow:hidden}.meter i{display:block;height:100%;background:var(--accent)}
+.st-tekort{color:var(--rood)}.st-aandacht{color:var(--oranje)}.st-koers{color:var(--accent)}b,.vet{font-weight:600}
+.feit{padding:10px 0;border-bottom:1px solid var(--lijn);font-size:15px}.feit span:first-child{color:var(--grijs)}
+.boeking{display:flex;width:100%;padding:12px 0;border:0;border-bottom:1px solid var(--lijn);border-radius:0;color:inherit;text-decoration:none;font-size:15px;justify-content:space-between;gap:12px;text-align:left}
+.boeking .klein{display:block;font-weight:400}.boeking>:last-child{white-space:nowrap;font-weight:600}
+form{display:flex;flex-direction:column;flex-grow:1}.veld{display:flex;flex-direction:column;gap:6px;margin-top:16px;font-size:14px;color:var(--grijs);min-width:0}
+.twee .veld{margin-top:0}.twee{margin-top:16px}.cijfers.twee{margin-top:16px}
+input:not([type=radio]),select,textarea{width:100%;min-height:50px;border:1px solid var(--rand);border-radius:10px;padding:0 12px;font-size:16px;font-weight:500;color:var(--inkt);background:#fff}
+textarea{padding:12px;min-height:76px;resize:vertical}input:disabled{background:#f3f5f6;color:var(--grijs)}
+.bedrag{display:flex;align-items:baseline;gap:8px;border-bottom:2px solid var(--accent);font-size:40px;font-weight:700;color:var(--inkt)}.bedrag input{border:0;font-size:40px;font-weight:700;padding:0;min-height:60px;min-width:0}
+.segment{margin-top:16px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;padding:4px;border-radius:12px;background:#e9edee}.segment button{border:0;background:none;color:var(--inkt);padding:0;border-radius:9px}.segment [aria-pressed=true]{background:#fff}
+fieldset{margin:20px 0 0;padding:0;border:0;min-width:0}legend{padding:0;font-size:14px;color:var(--grijs);margin-bottom:6px}
+.keuzes{border:1px solid #c9d1d3;border-radius:12px;overflow:hidden}.keuzes label{display:flex;gap:12px;padding:12px 14px;align-items:flex-start}.keuzes label:has(:checked){background:var(--accentbg)}.keuzes input{width:20px;height:20px;margin:1px 0 0;accent-color:var(--accent);flex-shrink:0}
+.regel{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:54px;border-bottom:1px solid var(--lijn);font-size:15px;font-weight:500}.regel>span{min-width:0;overflow-wrap:anywhere}.regel input{width:104px;min-height:44px;text-align:right;flex-shrink:0;font-size:16px}
+.regel .klein{display:block;font-weight:400}.regel .klein.af{color:var(--oranje)}
+.duw{flex-grow:1;min-height:24px}.fout{color:var(--rood);font-size:14px;min-height:20px;margin:10px 0}
+nav{position:fixed;inset:auto 0 0;margin:0 auto;max-width:480px;background:#fff;border-top:1px solid #c9d1d3;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));align-items:center;justify-items:center;height:calc(76px + env(safe-area-inset-bottom));padding-bottom:env(safe-area-inset-bottom);font-size:14px}
+nav a{padding:14px 4px;color:var(--grijs);text-decoration:none}nav [aria-current]{font-weight:700;color:var(--accent)}nav .plus{width:52px;height:52px;padding:0;border-radius:26px;background:var(--accent);display:flex;align-items:center;justify-content:center}
+#toast{position:fixed;left:50%;bottom:100px;transform:translateX(-50%);background:var(--inkt);color:#fff;border-radius:10px;padding:12px 16px;font-size:15px;max-width:min(440px,90vw);width:max-content;opacity:0;pointer-events:none}#toast.aan{opacity:1}
+.laden{margin:auto;color:var(--grijs)}.oefen{background:#fdf1dc;color:#6b3f00;font-size:13px;padding:8px 20px;margin:-16px -20px 12px;text-align:center}
