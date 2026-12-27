@@ -26,7 +26,8 @@ button:disabled{opacity:.55}:focus-visible{outline:3px solid #6fa3b1;outline-off
 .chips{display:flex;gap:8px;margin:20px 0 8px;flex-wrap:wrap}.chips button{border-radius:22px;border-color:#c9d1d3;color:var(--inkt);font-weight:500;font-size:14px}.chips [aria-pressed=true]{background:var(--inkt);color:#fff;border-color:var(--inkt)}
 .potje{display:flex;flex-direction:column;gap:6px;padding:11px 0;border-bottom:1px solid var(--lijn);text-decoration:none;color:inherit}
 .rij{display:flex;justify-content:space-between;gap:12px}.rij>:last-child{white-space:nowrap}.rij>:first-child{min-width:0;overflow-wrap:anywhere}
-.meter{height:5px;border-radius:3px;background:#e3e8e9;overflow:hidden}.meter i{display:block;height:100%;background:var(--accent)}
+.meter{height:5px;border-radius:3px;background:#e3e8e9;overflow:hidden}.meter{position:relative;display:block;height:8px;border-radius:4px;overflow:visible}.meter i{position:absolute;top:0;left:0;height:100%;border-radius:4px;background:#185fa5}.meter i.oranje{background:#ef9f27}.meter i+i.oranje{border-radius:0 4px 4px 0}.meter.streep{margin:4px 0}.meter.streep::after{content:'';position:absolute;left:60%;top:-4px;width:2px;height:16px;margin-left:-1px;background:var(--inkt);box-shadow:0 0 0 1.5px #fff}
+.balkblok{display:flex;flex-direction:column;gap:7px;margin-top:24px}
 .st-tekort{color:var(--rood)}.st-aandacht{color:var(--oranje)}.st-koers{color:var(--accent)}b,.vet{font-weight:600}
 .feit{padding:10px 0;border-bottom:1px solid var(--lijn);font-size:15px}.feit span:first-child{color:var(--grijs)}
 .boeking{display:flex;width:100%;padding:12px 0;border:0;border-bottom:1px solid var(--lijn);border-radius:0;color:inherit;text-decoration:none;font-size:15px;justify-content:space-between;gap:12px;text-align:left}

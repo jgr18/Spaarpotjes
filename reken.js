@@ -58,9 +58,8 @@ export function bereken(data, jaar, vandaag) {
     const c = configVan(data, p.id, jaar) || { methode: 'doorlopend', maandbedrag: 0, jaarbedrag: 0, streefbedrag: 0, doelbedrag: 0, datum: null, ontbreekt: true };
     const s = cent(p.startsaldo);
     st.set(p.id, {
-      potje: p, config: c, maand: cent(c.maandbedrag), jaarbedrag: cent(c.jaarbedrag), streef: cent(c.streefbedrag), doel: cent(c.doelbedrag),
-      saldo: s, begin: s, inleg: 0, gepland: 0, uitgaven: 0, overIn: 0, overUit: 0, krediet: 0,
-      bereikt: c.streefbedrag > 0 && s >= cent(c.streefbedrag), boekingen: [], leent: [], leende: []
+      potje: p, config: c, maand: cent(c.maandbedrag), jaarbedrag: cent(c.jaarbedrag), basis: cent(c.streefbedrag), doel: cent(c.doelbedrag),
+      saldo: s, begin: s, inleg: 0, gepland: 0, uitgaven: 0, overIn: 0, overUit: 0, krediet: 0, boekingen: [], leent: [], leende: []
     });
   }
   const leningen = [];
@@ -104,7 +103,6 @@ export function bereken(data, jaar, vandaag) {
       const over = x - vulAan(n.potje.id, x, a.potje.id, inJaar);
       if (b.melding && over > 0) leningen.push({ id: b.id, datum: b.datum, van: a.potje.id, naar: n.potje.id, open: over });
     }
-    for (const s of n ? [a, n] : [a]) if (s.streef > 0 && s.saldo >= s.streef) s.bereikt = true;
   }
   if (!inJaar) start();
   for (const l of leningen) {
@@ -118,9 +116,12 @@ export function bereken(data, jaar, vandaag) {
     s.gestopt = !!s.potje.gestopt_op && s.potje.gestopt_op <= eind;
     s.achter = Math.max(0, s.gepland - s.inleg - s.krediet);
     s.uitgeleend = som(s.leent); s.geleend = som(s.leende);
-    s.onderBuffer = s.bereikt && s.saldo < s.streef;
+    // Onder de basis zakken geeft geen melding: daar is de basis voor. Onder nul wel.
+    s.min = Math.max(0, -s.saldo);
+    // Budget voor de uitgaven: het jaarbedrag, of bij een eenmalig doel het doelbedrag.
+    s.budget = s.potje.type === 'afschrijving' ? 0 : s.config.methode === 'eenmalig' ? s.doel : s.jaarbedrag;
     const ergste = Math.max(s.achter, s.uitgeleend, s.geleend);
-    s.status = ergste > s.maand ? 'tekort' : ergste > 0 || s.onderBuffer ? 'aandacht' : 'koers';
+    s.status = s.min || ergste > s.maand ? 'tekort' : ergste > 0 ? 'aandacht' : 'koers';
     s.boekingen.reverse();
     if (s.config.methode === 'eenmalig') {
       s.gehaald = s.doel > 0 && s.saldo >= s.doel;

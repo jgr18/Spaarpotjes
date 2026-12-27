@@ -1,7 +1,7 @@
 import * as R from './reken.js';
 import { ingesteld, echteDb, oefenDb } from './db.js';
 
-const VERSIE = 'v0.1';
+const VERSIE = 'v0.2';
 const $ = (s, el = document) => el.querySelector(s), $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const app = $('#app');
 let db, data, bezig = false, filter = 'alle', bfilter = { potje: '', soort: '' }, geladenOp = 0;
@@ -92,19 +92,29 @@ const potOpties = (st, gekozen, zonder) => st.potjes.map((s) => s).sort((a, b) =
   .map((s) => h`<option value="${s.potje.id}" ${s.potje.id === gekozen ? h`selected` : ''}>${s.potje.naam} (${eur(s.saldo)})</option>`);
 
 function regelTekst(s) {
+  if (s.min) return `Staat ${eur(s.min)} in de min`;
   if (s.achter) return `${eur(s.achter)} minder ingelegd dan gepland`;
   if (s.uitgeleend) return `${eur(s.uitgeleend)} aan te vullen`;
   if (s.geleend) return `${eur(s.geleend)} geleend van ${[...new Set(s.leende.map((l) => naam(l.van)))].join(', ')}`;
-  if (s.onderBuffer) return `Onder je buffer van ${eur(s.streef)}`;
   if (s.config.methode === 'eenmalig' && s.doel) return s.gehaald ? `Doel ${eur(s.doel)} gehaald` : `Doel ${eur(s.doel)}${s.config.datum ? ' op ' + dag(s.config.datum, R.jaarVan(s.config.datum) !== jaar()) : ''}`;
   if (s.potje.type === 'afschrijving') return `Gepland ${eur(s.begin + s.gepland)}`;
-  if (s.streef) return s.bereikt ? `Buffer ${eur(s.streef)} bereikt` : `Streefbedrag ${eur(s.streef)}`;
+  if (s.basis) return `Basis ${eur(s.basis)}, ${verschil(s)}`;
   return `${eur(s.maand)} per maand`;
 }
-const meter = (s) => {
-  const doel = s.config.methode === 'eenmalig' ? s.doel : s.streef;
-  return doel ? h`<span class="meter"><i style="width:${Math.max(0, Math.min(100, Math.round(s.saldo / doel * 100)))}%"></i></span>` : '';
-};
+const verschil = (s) => s.saldo === s.basis ? 'precies op je basis' : `${eur(Math.abs(s.saldo - s.basis))} ${s.saldo < s.basis ? 'eronder' : 'erboven'}`;
+// De streep staat altijd op 60% van de breedte, zodat je potjes onderling kunt vergelijken.
+const STREEP = 60;
+const breedte = (deel, geheel) => Math.max(0, Math.min(100, Math.round(deel / geheel * STREEP * 10) / 10));
+function meter(s) {
+  if (s.config.methode === 'eenmalig') return s.doel ? h`<span class="meter"><i style="width:${Math.max(0, Math.min(100, Math.round(s.saldo / s.doel * 100)))}%"></i></span>` : '';
+  return s.basis ? h`<span class="meter streep"><i class="${s.saldo < s.basis ? 'oranje' : ''}" style="width:${breedte(s.saldo, s.basis)}%"></i></span>` : '';
+}
+// Uitgaven: blauw tot aan het budget, oranje voor wat erboven komt.
+function uitgavenMeter(s) {
+  const w = breedte(s.uitgaven, s.budget);
+  return h`<span class="meter streep"><i style="width:${Math.min(w, STREEP)}%"></i>${w > STREEP ? h`<i class="oranje" style="left:${STREEP}%;width:${w - STREEP}%"></i>` : ''}</span>`;
+}
+const balk = (titel, waarde, m, links, rechts) => h`<div class="balkblok"><div class="rij vet"><span>${titel}</span><span>${waarde}</span></div>${m}<div class="rij klein"><span>${links}</span><span>${rechts}</span></div></div>`;
 function boekingRegel(b, id) {
   const x = R.cent(b.bedrag);
   let titel, sub = dag(b.datum), bedrag, kleur = '';
@@ -155,7 +165,7 @@ function schermPotje(id) {
   if (s.achter) meldingen.push(h`<div class="kaart ${s.achter > s.maand ? 'tekort' : 'aandacht'}"><b>${s.achter > s.maand ? 'Tekort' : 'Aandacht'}: ${eur(s.achter)} in te halen</b>Met extra inleg haal je dit in en verdwijnt de melding.</div>`);
   if (s.uitgeleend) meldingen.push(h`<div class="kaart ${s.uitgeleend > s.maand ? 'tekort' : 'aandacht'}"><b>${s.uitgeleend > s.maand ? 'Tekort' : 'Aandacht'}: ${eur(s.uitgeleend)} aan te vullen</b>${s.leent.map((l) => h`${eur(l.open)} ging op ${dag(l.datum, R.jaarVan(l.datum) !== jaar())} naar ${naam(l.naar)}. `)}Vul je dit aan, dan vervalt de melding bij beide potjes.${open ? h`<a class="knop hoofd" href="#/boeken?soort=extra&potje=${id}&bedrag=${s.uitgeleend}">${eur(s.uitgeleend)} aanvullen</a>` : ''}</div>`);
   if (s.geleend) meldingen.push(h`<div class="kaart ${s.geleend > s.maand ? 'tekort' : 'aandacht'}"><b>${s.geleend > s.maand ? 'Tekort' : 'Aandacht'}: ${eur(s.geleend)} geleend</b>${s.leende.map((l) => h`${eur(l.open)} kwam op ${dag(l.datum, R.jaarVan(l.datum) !== jaar())} van ${naam(l.van)}. `)}De melding vervalt als dat potje is aangevuld, of als je het terugboekt.</div>`);
-  if (s.onderBuffer) meldingen.push(h`<div class="kaart aandacht"><b>Onder je buffer</b>Er zit ${eur(s.streef - s.saldo)} minder in dan je buffer van ${eur(s.streef)}.</div>`);
+  if (s.min) meldingen.unshift(h`<div class="kaart tekort"><b>Dit potje staat ${eur(s.min)} in de min</b>Vul het aan met extra inleg of boek over vanuit een ander potje.</div>`);
   if (c.methode === 'eenmalig' && !s.gestopt && (s.gehaald || s.verstreken)) meldingen.push(h`<div class="kaart"><b>${s.gehaald ? `Je doel van ${eur(s.doel)} is gehaald` : 'De einddatum is bereikt'}</b>${s.maand ? `De maandinleg van ${eur(s.maand)} loopt gewoon door, tot jij iets anders kiest.` : 'Er gaat geen maandinleg meer naar dit potje.'}${open ? h`<div class="twee"><a class="knop" href="#/potje/${id}/bewerken">Doel aanpassen</a>${s.maand ? h`<button data-actie="inlegstop" data-id="${id}">Inleg stoppen</button>` : h`<a class="knop" href="#/potje/${id}/stoppen">Potje stoppen</a>`}</div>` : ''}</div>`);
   const soort = { doorlopend: 'Doorlopend', eenmalig: 'Eenmalig doel', jaarlijks: 'Jaarlijks terugkerend' }[c.methode];
   const terug = s.gestopt ? '/archief' : '/';
@@ -163,11 +173,11 @@ function schermPotje(id) {
 <h1 style="margin-top:12px">${p.naam}</h1><p class="sub">${p.type === 'afschrijving' ? 'Afschrijving' : 'Reservering'}, ${soort.toLowerCase()}, ${eur(s.maand)} per maand</p>
 <p class="groot" style="margin-top:16px">${eur(s.saldo)}</p>${bevroren()}${s.gestopt ? h`<div class="kaart neutraal"><b>Gestopt op ${dag(p.gestopt_op, true)}</b>Dit potje staat in het archief.</div>` : meldingen}
 ${open ? h`<div class="drie" style="margin-top:20px"><a class="knop" href="#/boeken?soort=uitgave&potje=${id}">Uitgave</a><a class="knop" href="#/boeken?soort=extra&potje=${id}">Extra inleg</a><a class="knop" style="padding:0 4px" href="#/boeken?soort=overboeking&potje=${id}">Overboeken</a></div>` : ''}
-<h2>In ${jaar()}</h2>${feit('Saldo op 1 januari', eur(s.begin))}${feit('Ingelegd', `${eur(s.inleg)} van ${eur(s.gepland)}`, s.achter ? 'st-tekort' : '')}${feit('Uitgegeven', eur(s.uitgaven))}
+${s.basis && c.methode !== 'eenmalig' ? balk('Saldo', eur(s.saldo), meter(s), `Basis ${eur(s.basis)}`, verschil(s)) : c.methode === 'eenmalig' && s.doel ? balk('Saldo', eur(s.saldo), meter(s), `Doel ${eur(s.doel)}`, s.gehaald ? 'gehaald' : `nog ${eur(s.doel - s.saldo)}`) : ''}
+${s.budget ? balk(`Uitgegeven in ${jaar()}`, eur(s.uitgaven), uitgavenMeter(s), `Budget ${eur(s.budget)}`, s.uitgaven > s.budget ? `${eur(s.uitgaven - s.budget)} erboven` : `nog ${eur(s.budget - s.uitgaven)}`) : ''}
+<h2>In ${jaar()}</h2>${feit('Saldo op 1 januari', eur(s.begin))}${feit('Ingelegd', `${eur(s.inleg)} van ${eur(s.gepland)}`, s.achter ? 'st-tekort' : '')}${s.budget ? '' : feit('Uitgegeven', eur(s.uitgaven))}
 ${s.overIn ? feit('Ontvangen van andere potjes', eur(s.overIn)) : ''}${s.overUit ? feit('Overgeboekt naar andere potjes', eur(s.overUit)) : ''}
-${p.type === 'reservering' && c.methode !== 'eenmalig' ? feit('Jaarbudget over', eur(s.jaarbedrag - s.uitgaven)) : ''}
-${s.streef ? feit(s.bereikt ? 'Buffer' : 'Streefbedrag', eur(s.streef) + (s.bereikt ? ', bereikt' : '')) : ''}
-${c.methode === 'eenmalig' && s.doel ? feit('Doel', eur(s.doel)) : ''}${c.datum ? feit(c.methode === 'eenmalig' ? 'Klaar op' : 'Grote uitgave rond', dag(c.datum, true)) : ''}
+${c.datum ? feit(c.methode === 'eenmalig' ? 'Klaar op' : 'Grote uitgave rond', dag(c.datum, true)) : ''}
 ${s.prognose?.keer && !s.gestopt ? feit(`Verwacht op ${dag(c.datum)}`, eur(s.prognose.saldo), s.prognose.saldo < s.doel ? 'st-tekort' : '') : ''}
 ${p.notitie ? h`<p class="sub" style="margin-top:14px">Notitie: ${p.notitie}</p>` : ''}
 <h2>Boekingen</h2>${(() => { const b = s.boekingen.filter((x) => R.cent(x.bedrag) || R.cent(x.gepland)); return b.length ? b.map((x) => boekingRegel(x, id)) : h`<p class="sub">Nog geen boekingen in ${jaar()}.</p>`; })()}`];
@@ -269,8 +279,8 @@ function schermBewerken(id) {
 <fieldset><legend>Hoeveel leg je in${nieuw ? '' : ` in ${jaar()}`}? Vul één van de twee in.</legend><div class="twee" style="margin-top:0"><label class="veld">Per maand (€)<input name="maand" inputmode="decimal" autocomplete="off" value="${v(c.maandbedrag)}" placeholder="0"></label><label class="veld">Per jaar (€)<input name="jaar" inputmode="decimal" autocomplete="off" value="${v(c.jaarbedrag)}" placeholder="0"></label></div></fieldset>
 <p class="sub" style="margin-top:8px" data-som aria-live="polite"></p>
 <div class="kaart" data-prognose></div>
-<div class="twee"><label class="veld" data-streef>Streefbedrag (€)<input name="streef" inputmode="decimal" autocomplete="off" value="${v(c.streefbedrag)}" placeholder="Geen"></label><label class="veld">Startsaldo (€)<input name="start" inputmode="decimal" autocomplete="off" value="${v(p.startsaldo)}" placeholder="0" ${startVast ? h`disabled` : ''}></label></div>
-${nieuw ? h`<label class="veld">Startdatum<input type="date" name="startdatum" required min="${jaar()}-01-01" max="${jaar()}-12-31" value="${p.startdatum}"></label>` : h`<p class="klein" style="margin-top:8px">Startsaldo geldt op ${dag(p.startdatum, true)}. Is het streefbedrag bereikt, dan is het je buffer.</p>`}
+<div class="twee"><label class="veld" data-streef>Basis (€)<input name="streef" inputmode="decimal" autocomplete="off" value="${v(c.streefbedrag)}" placeholder="Geen"></label><label class="veld">Startsaldo (€)<input name="start" inputmode="decimal" autocomplete="off" value="${v(p.startsaldo)}" placeholder="0" ${startVast ? h`disabled` : ''}></label></div>
+${nieuw ? h`<label class="veld">Startdatum<input type="date" name="startdatum" required min="${jaar()}-01-01" max="${jaar()}-12-31" value="${p.startdatum}"></label>` : h`<p class="klein" style="margin-top:8px">Startsaldo geldt op ${dag(p.startdatum, true)}. De basis is wat je graag achter de hand hebt voor uitgaven die eerder komen dan de inleg.</p>`}
 <label class="veld">Notitie<textarea name="notitie" maxlength="500">${p.notitie}</textarea></label>
 <p class="klein" style="margin-top:12px">Een nieuw maandbedrag geldt vanaf de volgende inleg. Wat al geboekt is, verandert niet.</p>
 <div class="duw"></div><p class="fout" role="alert"></p><button class="hoofd">Opslaan</button>${nieuw ? '' : h`<a class="knop gevaar" href="#/potje/${id}/stoppen">Stoppen met dit potje</a>`}</form>`, null, () => {
@@ -401,7 +411,7 @@ const formulieren = {
     const id = f.dataset.id, oud = data.potjes.find((p) => p.id === id), m = f.methode.value;
     if (!f.naam.value.trim()) throw new Error('Geef het potje een naam.');
     if (data.potjes.some((p) => p.id !== id && !p.gestopt_op && p.naam.toLowerCase() === f.naam.value.trim().toLowerCase())) throw new Error('Er is al een potje met deze naam.');
-    const c = { methode: m, maandbedrag: eis(f.maand.value, 'Maandbedrag') / 100, jaarbedrag: eis(f.jaar.value, 'Jaarbedrag') / 100, streefbedrag: eis(f.streef.value, 'Streefbedrag') / 100, doelbedrag: m === 'eenmalig' ? eis(f.doel.value, 'Doelbedrag') / 100 : 0, datum: m === 'doorlopend' ? null : f.datum.value || null };
+    const c = { methode: m, maandbedrag: eis(f.maand.value, 'Maandbedrag') / 100, jaarbedrag: eis(f.jaar.value, 'Jaarbedrag') / 100, streefbedrag: eis(f.streef.value, 'Basis') / 100, doelbedrag: m === 'eenmalig' ? eis(f.doel.value, 'Doelbedrag') / 100 : 0, datum: m === 'doorlopend' ? null : f.datum.value || null };
     if (m === 'eenmalig' && (!c.doelbedrag || !c.datum)) throw new Error('Vul bij een eenmalig doel het bedrag en de datum in.');
     const start = oud ? oud.startdatum : f.startdatum.value;
     const potje = { id: id || nieuwId(), naam: f.naam.value.trim(), type: f.type.value, notitie: f.notitie.value.trim(), startsaldo: eis(f.start.value, 'Startsaldo') / 100, startdatum: start, inleg_vanaf: oud ? oud.inleg_vanaf : start, gestopt_op: oud ? oud.gestopt_op : null };
