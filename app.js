@@ -2,7 +2,7 @@ import * as R from './reken.js';
 import { ingesteld, echteDb, oefenDb } from './db.js';
 import * as M from './melding.js';
 
-const VERSIE = 'v0.8';
+const VERSIE = 'v0.8.1';
 const $ = (s, el = document) => el.querySelector(s), $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const app = $('#app');
 let db, data, bezig = false, filter = 'alle', bfilter = { potje: '', soort: '' }, geladenOp = 0;
@@ -325,14 +325,16 @@ function schermBoeken(q, boekingId) {
   if (b?.ontvangst_id) return schermExtraBoeken(null, null, b.ontvangst_id);
   const vast = b && [b.potje_id, b.naar_potje_id].some((x) => x && st.alle.get(x)?.gestopt);
   if (vast) return [h`${kop(terug)}<h1 style="margin-top:12px">Boeking</h1><p class="sub" style="margin-top:12px">Deze boeking hoort bij een gestopt potje. Neem dat potje eerst weer in gebruik via het archief.</p>`];
+  // Vanuit de details van een potje gaat de boeking altijd over dat potje.
+  const eigen = !b && st.potjes.find((s) => s.potje.id === w.potje);
   return [h`${kopTitel(b ? 'Boeking wijzigen' : 'Nieuwe boeking', terug)}
 <form data-form="boeking" data-id="${b ? b.id : ''}" data-terug="${terug}"><input type="hidden" name="soort" value="${w.soort}">
 <div class="segment">${[['uitgave', 'Uitgave'], ['extra', 'Extra inleg'], ['overboeking', 'Overboeken']].map(([k, t]) => h`<button type="button" data-soort="${k}" aria-pressed="${w.soort === k}">${t}</button>`)}</div>
 <label class="veld" style="margin-top:24px">Bedrag<span class="bedrag">€ <input name="bedrag" inputmode="decimal" autocomplete="off" value="${w.bedrag ? veldgetal(w.bedrag) : ''}" placeholder="0"></span></label>
-<label class="veld"><span data-potlabel>Potje</span><select name="potje" required><option value="">Kies een potje</option>${potOpties(st, w.potje)}</select></label>
-<label class="veld" data-naar>Naar potje<select name="naar"><option value="">Kies een potje</option>${potOpties(st, w.naar)}</select></label>
+${eigen ? h`<div class="veld"><span data-potlabel>Potje</span><b class="vastpotje">${eigen.potje.naam} (${eur(eigen.saldo)})</b><input type="hidden" name="potje" value="${eigen.potje.id}"></div>` : h`<label class="veld"><span data-potlabel>Potje</span><select name="potje" required><option value="">Kies een potje</option>${potOpties(st, w.potje)}</select></label>`}
+<label class="veld" data-naar>Naar potje<select name="naar"><option value="">Kies een potje</option>${potOpties(st, w.naar, eigen ? eigen.potje.id : undefined)}</select></label>
 <div class="twee"><label class="veld">Datum<input type="date" name="datum" required min="${jaarOpenMin()}" max="${jaarOpenMax()}" value="${w.datum}"></label><label class="veld">Notitie<input name="notitie" maxlength="200" placeholder="Optioneel" value="${w.notitie}"></label></div>
-<div class="kaart" data-uitleg aria-live="polite"></div>${b ? '' : h`<a class="knop breed" style="margin-top:12px" data-meer href="#/extra/los">Verdelen over meerdere potjes</a>`}<div class="duw"></div><p class="fout" role="alert"></p>
+<div class="kaart" data-uitleg aria-live="polite"></div>${b || eigen ? '' : h`<a class="knop breed" style="margin-top:12px" data-meer href="#/extra/los">Verdelen over meerdere potjes</a>`}<div class="duw"></div><p class="fout" role="alert"></p>
 <button class="hoofd">Opslaan</button>${b ? h`<button type="button" class="gevaar" data-actie="wisboeking" data-id="${b.id}">Boeking verwijderen</button>` : ''}</form>`, null, () => {
     const f = $('form'), ververs = () => {
       const s = f.soort.value, x = st.alle.get(f.potje.value);

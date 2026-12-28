@@ -2,9 +2,15 @@
 
 Persoonlijke app om spaarpotjes te beheren op telefoon en computer. De app draait op GitHub Pages en bewaart de gegevens in Supabase, afgeschermd per account. In deze repository staat alleen de code, geen persoonlijke gegevens.
 
-**Huidige versie:** v0.8
+**Huidige versie:** v0.8.1
 
 ## Versies
+
+### v0.8.1 (28 december 2026)
+
+- Opgelost: een uitgave, extra inleg of overboeking vanuit een potje gaat altijd over dat potje. Bij een overboeking kies je alleen nog het potje waar het geld naartoe gaat.
+- Een extra verdelen over meerdere potjes kan bij een nieuwe boeking alleen nog via de plusknop.
+- Geen wijziging in de database.
 
 ### v0.8 (28 december 2026)
 
