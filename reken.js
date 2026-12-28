@@ -92,18 +92,24 @@ export function bereken(data, jaar, vandaag) {
     const s = cent(p.startsaldo);
     st.set(p.id, {
       potje: p, config: c, maand: cent(c.maandbedrag), jaarbedrag: cent(c.jaarbedrag), basis: cent(c.streefbedrag), doel: cent(c.doelbedrag),
-      saldo: s, begin: s, inleg: 0, extra: 0, gepland: 0, uitgaven: 0, overIn: 0, overUit: 0, krediet: 0, perMaand: Array(12).fill(0), leenIn: { keer: 0, som: 0 }, leenUit: { keer: 0, som: 0 }, boekingen: [], leent: [], leende: []
+      saldo: s, begin: s, inleg: 0, extra: 0, gepland: 0, uitgaven: 0, overIn: 0, overUit: 0, krediet: 0, perMaand: Array(12).fill(0), leenIn: { keer: 0, som: 0 }, leenUit: { keer: 0, som: 0 }, bank: { keer: 0, som: 0, terug: 0 }, boekingen: [], leent: [], leende: []
     });
   }
   const leningen = [];
-  // Nieuw geld in een potje vult eerst op wat het aan andere potjes heeft uitgeleend.
+  // Nieuw geld in een potje vult eerst op wat het aan andere potjes of aan de betaalrekening heeft uitgeleend.
+  // Een lening zonder 'naar' ging naar de betaalrekening.
   const vulAan = (id, bedrag, afzender, telt) => {
     let rest = bedrag, terug = 0;
     const open = leningen.filter((l) => l.van === id && l.open > 0);
-    for (const l of [...open.filter((x) => x.naar === afzender), ...open.filter((x) => x.naar !== afzender)]) {
+    for (const l of [...open.filter((x) => afzender && x.naar === afzender), ...open.filter((x) => !afzender || x.naar !== afzender)]) {
       const f = Math.min(rest, l.open);
       if (!f) break;
       l.open -= f; rest -= f;
+      if (!l.naar) {
+        // Geld dat terugkomt van de betaalrekening is geen nieuwe inleg.
+        if (telt && !afzender) { st.get(id).inleg -= f; st.get(id).bank.terug += f; }
+        continue;
+      }
       if (l.naar === afzender) { terug += f; continue; }
       if (telt) {
         // Het geleende geld geldt nu als extra inleg bij de ontvanger, alleen voor 'op schema'.
@@ -130,6 +136,11 @@ export function bereken(data, jaar, vandaag) {
     } else if (b.soort === 'uitgave') {
       a.saldo -= x;
       if (inJaar) { a.uitgaven += x; a.perMaand[Number(b.datum.slice(5, 7)) - 1] += x; }
+    } else if (!n) {
+      // Overboeking naar de betaalrekening: geen uitgave, wel aan te vullen.
+      a.saldo -= x;
+      if (inJaar) { a.bank.keer++; a.bank.som += x; }
+      if (b.melding) leningen.push({ id: b.id, datum: b.datum, van: a.potje.id, naar: null, open: x });
     } else {
       a.saldo -= x; n.saldo += x;
       if (inJaar) { a.overUit += x; n.overIn += x; }
@@ -143,7 +154,7 @@ export function bereken(data, jaar, vandaag) {
   for (const l of leningen) {
     const van = st.get(l.van), naar = st.get(l.naar);
     if (!l.open || (van.potje.gestopt_op && van.potje.gestopt_op <= eind)) continue;
-    van.leent.push(l); naar.leende.push(l);
+    van.leent.push(l); if (naar) naar.leende.push(l);
   }
   const lijst = [];
   for (const s of st.values()) {
@@ -334,7 +345,7 @@ export function jaaroverzicht(data, st, vandaag) {
     return { s, eind: s.saldo + komt - rest };
   }).sort((a, b) => b.eind - a.eind || naam(a, b));
   // Verloop van het totale saldo: per maandeinde, plus de stand van vandaag.
-  const potten = [...st.alle.values()], mutaties = potten.flatMap((s) => s.boekingen.filter((b) => b.soort !== 'overboeking').map((b) => [b.datum, b.soort === 'uitgave' ? -cent(b.bedrag) : cent(b.bedrag)]));
+  const potten = [...st.alle.values()], mutaties = potten.flatMap((s) => s.boekingen.filter((b) => b.soort !== 'overboeking' || !b.naar_potje_id).map((b) => [b.datum, ['uitgave', 'overboeking'].includes(b.soort) ? -cent(b.bedrag) : cent(b.bedrag)]));
   const op = (datum) => potten.filter((s) => s.potje.startdatum <= datum).reduce((x, s) => x + s.begin, 0) + mutaties.reduce((x, [d, c]) => x + (d <= datum ? c : 0), 0);
   let extra = 0;
   const verloop = [{ x: 0, saldo: op(`${jaar}-01-01`) - mutaties.reduce((x, [d, c]) => x + (d <= `${jaar}-01-01` ? c : 0), 0), echt: true }];
@@ -347,11 +358,12 @@ export function jaaroverzicht(data, st, vandaag) {
   // 4. Lenen tussen potjes, zonder terugbetalingen.
   const alle = [...st.alle.values()].filter((s) => !s.potje.gestopt_op || jaarVan(s.potje.gestopt_op) >= jaar);
   const lenen = (k) => alle.filter((s) => s[k].keer).map((s) => ({ s, ...s[k] })).sort((a, b) => b.keer - a.keer || b.som - a.som);
+  const bank = alle.filter((s) => s.bank.keer).map((s) => ({ s, ...s.bank, open: s.leent.reduce((t, l) => t + (l.naar ? 0 : l.open), 0) })).sort((a, b) => b.som - a.som || naam(a, b));
   // 5. Uitgegeven dit jaar en vorig jaar, naast het budget.
   const vorig = data.jaren.some((j) => j.jaar === jaar - 1) ? bereken(data, jaar - 1, vandaag).alle : null;
   const vergelijk = alle.filter((s) => s.budget > 0).map((s) => ({ s, budget: s.budget, nu: s.uitgaven, vorig: vorig?.get(s.potje.id)?.uitgaven ?? null })).sort(naam);
   const som = (r, k) => r.reduce((t, x) => t + x[k], 0);
   // 6. Potjes waarvan de verwachte uitgaven afwijken van het budget.
   const afwijking = voorbij ? [] : st.potjes.map((s) => ({ s, ...verwachting(s, jaar) })).filter((x) => x.ruimte).sort(naam);
-  return { afwijking, ruimte: som(afwijking, 'ruimte'), voorbij, samen, snel, eind, totaal: som(eind, 'eind'), verloop, nu: dagpunt, ontvangen: lenen('leenIn'), gegeven: lenen('leenUit'), vergelijk, heeftVorig: !!vorig };
+  return { afwijking, ruimte: som(afwijking, 'ruimte'), voorbij, samen, snel, eind, totaal: som(eind, 'eind'), verloop, nu: dagpunt, ontvangen: lenen('leenIn'), gegeven: lenen('leenUit'), bank, vergelijk, heeftVorig: !!vorig };
 }

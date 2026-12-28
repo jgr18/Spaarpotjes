@@ -2,9 +2,16 @@
 
 Persoonlijke app om spaarpotjes te beheren op telefoon en computer. De app draait op GitHub Pages en bewaart de gegevens in Supabase, afgeschermd per account. In deze repository staat alleen de code, geen persoonlijke gegevens.
 
-**Huidige versie:** v0.8.2
+**Huidige versie:** v0.9
 
 ## Versies
+
+### v0.9 (28 december 2026)
+
+- Overboeken naar je betaalrekening. Dit telt niet als uitgave. Het potje houdt een melding tot het bedrag is aangevuld.
+- Aanvullen vanaf de betaalrekening telt niet als nieuwe inleg.
+- Jaaroverzicht: per potje wat naar de betaalrekening ging en wat nog openstaat.
+- Database: `database-v0.9.sql` uitvoeren in Supabase.
 
 ### v0.8.2 (28 december 2026)
 

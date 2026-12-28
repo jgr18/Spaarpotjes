@@ -1,6 +1,6 @@
 // Haalt de app eerst van internet (dus altijd de nieuwste versie) en valt terug op de bewaarde kopie.
 // Je gegevens komen niet in deze kopie terecht.
-const NAAM = 'spaarpotjes-v0.8.2';
+const NAAM = 'spaarpotjes-v0.9';
 const BESTANDEN = ['./', 'index.html', 'style.css', 'app.js', 'reken.js', 'db.js', 'melding.js', 'config.js', 'manifest.webmanifest', 'lib/supabase.js', 'lib/inter.woff2', 'icons/icon-192.png'];
 self.addEventListener('install', (e) => { self.skipWaiting(); e.waitUntil(caches.open(NAAM).then((c) => c.addAll(BESTANDEN))); });
 // Alleen eigen oude kopieën opruimen: andere apps op hetzelfde adres hebben hun eigen kopie.
