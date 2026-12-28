@@ -77,7 +77,7 @@ export function bereken(data, jaar, vandaag) {
     const s = cent(p.startsaldo);
     st.set(p.id, {
       potje: p, config: c, maand: cent(c.maandbedrag), jaarbedrag: cent(c.jaarbedrag), basis: cent(c.streefbedrag), doel: cent(c.doelbedrag),
-      saldo: s, begin: s, inleg: 0, gepland: 0, uitgaven: 0, overIn: 0, overUit: 0, krediet: 0, perMaand: Array(12).fill(0), leenIn: { keer: 0, som: 0 }, leenUit: { keer: 0, som: 0 }, boekingen: [], leent: [], leende: []
+      saldo: s, begin: s, inleg: 0, extra: 0, gepland: 0, uitgaven: 0, overIn: 0, overUit: 0, krediet: 0, perMaand: Array(12).fill(0), leenIn: { keer: 0, som: 0 }, leenUit: { keer: 0, som: 0 }, boekingen: [], leent: [], leende: []
     });
   }
   const leningen = [];
@@ -109,7 +109,7 @@ export function bereken(data, jaar, vandaag) {
     if (inJaar) { a.boekingen.push(b); if (n) n.boekingen.push(b); }
     if (b.soort === 'inleg' || b.soort === 'extra') {
       a.saldo += x;
-      if (inJaar) { a.inleg += x; a.gepland += cent(b.gepland); }
+      if (inJaar) { a.inleg += x; a.gepland += cent(b.gepland); if (b.ontvangst_id) a.extra += x; }
       const nieuw = b.soort === 'extra' ? x : Math.max(0, x - cent(b.gepland));
       if (nieuw) vulAan(a.potje.id, nieuw, null, inJaar);
     } else if (b.soort === 'uitgave') {
@@ -135,6 +135,8 @@ export function bereken(data, jaar, vandaag) {
     const som = (r) => r.reduce((t, l) => t + l.open, 0);
     s.gestopt = !!s.potje.gestopt_op && s.potje.gestopt_op <= eind;
     s.achter = Math.max(0, s.gepland - s.inleg - s.krediet);
+    // Het deel van de extra's dat boven op de maandinleg komt. Wat een achterstand inhaalt, telt als inleg.
+    s.apart = Math.min(s.extra, Math.max(0, s.inleg - s.gepland));
     s.uitgeleend = som(s.leent); s.geleend = som(s.leende);
     // Onder de basis zakken geeft geen melding: daar is de basis voor. Onder nul wel.
     s.min = Math.max(0, -s.saldo);
@@ -160,7 +162,7 @@ export function bereken(data, jaar, vandaag) {
   const tel = (r, k) => r.reduce((t, s) => t + s[k], 0);
   return {
     jaar, alle: st, potjes: actief, gestopt: lijst.filter((s) => s.gestopt), leningen: leningen.filter((l) => l.open > 0),
-    saldo: tel(lijst, 'saldo'), inleg: tel(lijst, 'inleg'), gepland: tel(lijst, 'gepland'), uitgaven: tel(lijst, 'uitgaven'),
+    saldo: tel(lijst, 'saldo'), inleg: tel(lijst, 'inleg') - tel(lijst, 'apart'), apart: tel(lijst, 'apart'), gepland: tel(lijst, 'gepland'), uitgaven: tel(lijst, 'uitgaven'),
     inhalen: tel(actief, 'achter') + tel(actief, 'uitgeleend'), inhalenBij: actief.filter((s) => s.achter || s.uitgeleend).length
   };
 }
@@ -223,7 +225,7 @@ function kalender(data, s, jaar, vandaag) {
     const t = n === tot - van ? s.doel : Math.round(s.begin + (s.doel - s.begin) * (tot - van) / n), deel = Math.max(0, Math.min(1, s.gespaard / t));
     uit.gespaard = { x: s.gespaard, t, van, tot, vul: deel, tussen: t !== s.doel, oranje: deel < (Math.min(tot, Math.max(van, nu)) - van) / (tot - van) - 1e-9 };
   } else {
-    uit.inleg = { x: s.inleg, t: s.jaarplan, van, tot, vul: Math.min(1, (positie(plan, s.inleg, van, nu) - van) / (tot - van)), oranje: s.achter > 0 };
+    uit.inleg = { x: s.inleg - s.apart, t: s.jaarplan, van, tot, vul: Math.min(1, (positie(plan, s.inleg - s.apart, van, nu) - van) / (tot - van)), oranje: s.achter > 0 };
   }
   if (p.type !== 'afschrijving' && (s.verwacht || s.uitgaven)) {
     const deel = s.verwacht ? s.uitgaven / s.verwacht : 1, tijd = (Math.min(tot, Math.max(van, nuUit)) - van) / (tot - van);
@@ -231,6 +233,33 @@ function kalender(data, s, jaar, vandaag) {
     uit.uitgaven = { x: s.uitgaven, t: s.verwacht, van, tot, vul: Math.min(1, deel), oranje: s.uitgaven > s.verwacht || (c.methode === 'doorlopend' && deel - tijd > 0.1) };
   }
   return uit;
+}
+
+// ---------- extra's: vakantiegeld, 13e maand en dergelijke ----------
+// Een extra is een plan met een verdeling. Eén potje krijgt de rest. Pas een ontvangst levert boekingen op.
+const bruikbaar = (data, id) => data.potjes.some((p) => p.id === id && !p.gestopt_op);
+// De verdeling zonder potjes die inmiddels gestopt of verwijderd zijn. Hun deel gaat naar de rest. Is het potje voor de rest zelf gestopt, dan is rest leeg.
+export function verdeling(data, extra) {
+  const regels = extra.verdeling.filter((r) => bruikbaar(data, r.id)).map((r) => ({ id: r.id, bedrag: cent(r.bedrag) }));
+  const rest = bruikbaar(data, extra.rest) ? extra.rest : '', totaal = cent(extra.bedrag);
+  return { regels, rest, totaal, over: totaal - regels.reduce((t, r) => t + r.bedrag, 0), vervallen: extra.verdeling.length !== regels.length || rest !== extra.rest };
+}
+export const naarPotje = (v, id) => v.regels.filter((r) => r.id === id).reduce((t, r) => t + r.bedrag, 0) + (v.rest === id ? v.over : 0);
+// Alle extra's van een jaar: verwacht, klaar om te boeken, geboekt of overgeslagen.
+export function extrasIn(data, jaar, vandaag) {
+  const uit = [], gehad = new Set(), dicht = !!data.jaren.find((j) => j.jaar === jaar)?.afgesloten;
+  const geboekt = (o, e) => {
+    return { id: o.id, extra: e, ontvangst: o, naam: o.naam, maand: Number(o.datum.slice(5, 7)), datum: o.datum, bedrag: cent(o.bedrag), status: o.overgeslagen ? 'overgeslagen' : 'geboekt' };
+  };
+  for (const e of data.extras) {
+    const o = data.ontvangsten.find((x) => x.extra_id === e.id && x.jaar === jaar);
+    if (o) { gehad.add(o.id); uit.push({ ...geboekt(o, e), maand: e.maand }); continue; }
+    if (dicht || (e.jaarlijks ? jaar < e.vanaf_jaar : jaar !== e.vanaf_jaar)) continue;
+    const v = verdeling(data, e);
+    uit.push({ id: e.id, extra: e, naam: e.naam, maand: e.maand, bedrag: v.totaal, verdeling: v, status: `${jaar}-${pad(e.maand)}-01` <= vandaag ? 'klaar' : 'verwacht' });
+  }
+  for (const o of data.ontvangsten) if (o.jaar === jaar && !gehad.has(o.id)) uit.push(geboekt(o, null));
+  return uit.sort((a, b) => a.maand - b.maand || a.naam.localeCompare(b.naam, 'nl'));
 }
 
 // Cijfers voor het jaaroverzicht. st is de uitkomst van bereken() voor dat jaar.

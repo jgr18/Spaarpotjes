@@ -2,9 +2,17 @@
 
 Persoonlijke app om spaarpotjes te beheren op telefoon en computer. De app draait op GitHub Pages en bewaart de gegevens in Supabase, afgeschermd per account. In deze repository staat alleen de code, geen persoonlijke gegevens.
 
-**Huidige versie:** v0.6
+**Huidige versie:** v0.7
 
 ## Versies
+
+### v0.7 (28 december 2026)
+
+- Extra's, zoals vakantiegeld en een 13e maand: vooraf plannen met een verdeling over potjes, elk jaar of eenmalig. Te vinden onder Inleg.
+- Herinnering op het startscherm vanaf de geplande maand. Alles in één keer boeken, of dat jaar overslaan.
+- Onverwachte extra's in één keer over meerdere potjes verdelen.
+- Extra's staan apart van de maandinleg bij de potjes, de boekingen en in het jaaroverzicht.
+- Database: `database-v0.7.sql` uitvoeren in Supabase.
 
 ### v0.6 (27 december 2026)
 
