@@ -2,9 +2,18 @@
 
 Persoonlijke app om spaarpotjes te beheren op telefoon en computer. De app draait op GitHub Pages en bewaart de gegevens in Supabase, afgeschermd per account. In deze repository staat alleen de code, geen persoonlijke gegevens.
 
-**Huidige versie:** v0.7
+**Huidige versie:** v0.8
 
 ## Versies
+
+### v0.8 (28 december 2026)
+
+- Inschatting van de totale kosten bij doorlopende potjes, vanaf 1 juli, op basis van de uitgaven tot dan toe.
+- Verwachte uitgaven aanpassen vanuit het potje zelf: vul in wat er nog komt.
+- Opsomming van alle ontvangen en verwachte inleg per potje, met de extra's apart. Nieuwe volgorde in de details van een potje.
+- De inlegbalk telt ook extra's mee, in een lichtere kleur.
+- Jaaroverzicht: het verschil tussen de verwachte uitgaven en het budget, per potje en samen.
+- Geen wijziging in de database.
 
 ### v0.7 (28 december 2026)
 
