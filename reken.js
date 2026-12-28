@@ -7,6 +7,8 @@ export const stortdatum = (jaar, maand, dag) =>
   `${jaar}-${pad(maand)}-${pad(Math.min(dag, new Date(jaar, maand, 0).getDate()))}`;
 
 const loopt = (p, datum) => p.inleg_vanaf <= datum && (!p.gestopt_op || datum < p.gestopt_op);
+// Bij een doel met einddatum wordt vanaf die datum geen inleg meer verwacht. Boeken gaat wel door tot de inleg wordt gestopt.
+const voorDoel = (c, datum) => c.methode !== 'eenmalig' || !c.datum || datum < c.datum;
 export const configVan = (data, id, jaar) => data.potje_jaar.find((c) => c.potje_id === id && c.jaar === jaar);
 export const planVan = (data, id, periode) => data.inleg_plan.find((r) => r.potje_id === id && r.periode === periode);
 
@@ -56,7 +58,7 @@ export function nogInleg(data, s, jaar, vandaag) {
   const uit = [];
   for (let m = 1; m <= 12; m++) {
     const d = stortdatum(jaar, m, data.instellingen.stortdag), per = d.slice(0, 7);
-    if (!loopt(s.potje, d) || data.boekingen.some((b) => b.potje_id === s.potje.id && b.periode === per)) continue;
+    if (!loopt(s.potje, d) || !voorDoel(s.config, d) || data.boekingen.some((b) => b.potje_id === s.potje.id && b.periode === per)) continue;
     const plan = planVan(data, s.potje.id, per);
     uit.push([m, plan ? cent(plan.bedrag) : s.maand]);
   }
@@ -226,7 +228,7 @@ function kalender(data, s, jaar, vandaag) {
   while (van < 12 && stortdatum(jaar, van + 1, dag) < p.startdatum) van++;
   if (van === 12) return null;
   const open = !data.jaren.find((j) => j.jaar === jaar)?.afgesloten, geboekt = new Map(s.boekingen.filter((b) => b.soort === 'inleg').map((b) => [Number(b.periode.slice(5)), cent(b.gepland)]));
-  const plan = Array.from({ length: 12 }, (_, k) => geboekt.has(k + 1) ? geboekt.get(k + 1) : open && loopt(p, stortdatum(jaar, k + 1, dag)) ? s.maand : 0);
+  const plan = Array.from({ length: 12 }, (_, k) => geboekt.has(k + 1) ? geboekt.get(k + 1) : open && loopt(p, stortdatum(jaar, k + 1, dag)) && voorDoel(c, stortdatum(jaar, k + 1, dag)) ? s.maand : 0);
   const uit = { nu, nuUit, plan };
   let tot = 12;
   if (c.methode === 'eenmalig' && s.doel > 0 && c.datum && jaarVan(c.datum) >= jaar) {

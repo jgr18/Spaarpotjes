@@ -2,9 +2,14 @@
 
 Persoonlijke app om spaarpotjes te beheren op telefoon en computer. De app draait op GitHub Pages en bewaart de gegevens in Supabase, afgeschermd per account. In deze repository staat alleen de code, geen persoonlijke gegevens.
 
-**Huidige versie:** v0.8.1
+**Huidige versie:** v0.8.2
 
 ## Versies
+
+### v0.8.2 (28 december 2026)
+
+- Doel met einddatum: de verwachting geldt op de einddatum in plaats van 31 december. Na die datum wordt geen inleg meer verwacht, ook niet in het jaaroverzicht.
+- Geen wijziging in de database.
 
 ### v0.8.1 (28 december 2026)
 
