@@ -77,3 +77,11 @@ h3.gestopt{margin-top:24px;color:var(--grijs)}.dof,.dof b{color:var(--grijs)}
 h2.rij{align-items:baseline}h2 .klein{font-weight:400}.kaart .veld{color:inherit}
 summary{cursor:pointer;padding:12px 0;font-size:15px;color:var(--accent);font-weight:500}
 .regel input[data-koers]{width:150px}
+.euro{display:flex;align-items:center;gap:8px;flex-shrink:0;color:var(--grijs)}
+/* Elke kop met zijn inhoud in een eigen vak */
+.blok{margin-top:20px;border:1px solid #cfdcdf;border-radius:12px;overflow:hidden;padding:0 14px 6px}
+.blok>h2{margin:0 -14px 4px;padding:10px 14px;background:var(--accentbg);color:var(--accent);font-size:16px;font-weight:700}
+.blok>:last-child{border-bottom:0}.blok>p,.blok>.verloop+.rij{margin-bottom:4px}.blok>.legenda,.blok>p.klein:last-child{margin-bottom:8px}
+.blok>.kaart{margin:10px 0 8px;background:#eef1f2;color:var(--inkt)}
+.blok>:last-child:not(.boeking,.potje,.feit,.regel,.extra){margin-bottom:10px}
+.smal input[data-koers]{width:104px}.regel input[data-koers]{padding:0 10px}
