@@ -66,7 +66,7 @@ async function herlaad() {
   }
   geladenOp = Date.now();
 }
-// Een foutmelding komt bij het formulier of deel waar de actie begon.
+// Een foutmelding komt bij het formulier waar de actie begon.
 let actiedeel = null;
 const foutplek = () => (actiedeel?.isConnected && $('.fout', actiedeel)) || $('.fout');
 async function doe(werk, klaar, naar, vervang = true) {
@@ -817,14 +817,6 @@ ${bevestig_ ? h`<div class="kaart aandacht"><b>Gepland op ${dag(m.datum, true)}<
   }];
 }
 
-// Crypto die je bezit, met de munt bij CoinGecko als die gekozen is.
-const crypto_ = (p) => p.bezit.filter((x) => x.belegging.categorie === 'Crypto');
-function cryptoblok(rij) {
-  const met = rij.filter((x) => x.belegging.munt && x.aantal);
-  return h`<div data-deel><h2>Crypto</h2>${met.length ? h`<button type="button" class="breed" style="margin-top:8px" data-knop data-actie="haalkoersen">Cryptokoersen ophalen</button><p class="fout" role="alert"></p><p class="klein" style="margin-top:8px">Prijzen van nu in euro, via <a href="https://www.coingecko.com" target="_blank" rel="noopener noreferrer">CoinGecko</a>.</p>` : h`<p class="sub">Kies per munt één keer om welke munt het gaat. Daarna haal je de koersen in één keer op.</p>`}
-${rij.map(({ belegging: b }) => { const l = R.koersOp(data, b.id, vandaag()); return h`<a class="boeking" href="#/belegging/${b.id}${b.munt ? '' : '/munt'}"><span><b>${b.naam}</b><span class="klein">${l ? `${b.munt ? '' : `${eurKoers(l.koers)} op `}${dag(l.datum, true)}` : 'Nog geen koers'}</span></span><span class="${b.munt ? '' : 'st-koers'}">${b.munt ? l ? eurKoers(l.koers) : '' : 'Munt kiezen'}</span></a>`; })}
-<details ${koersdag.crypto ? h`open` : ''}><summary>Cryptokoersen zelf invullen</summary>${koersform(rij, 'crypto')}</details></div>`;
-}
 let gevonden = { id: '', tekst: '', munten: null };
 function schermMunt(id) {
   const b = data.beleggingen.find((x) => x.id === id), terug = `/belegging/${id}`;
@@ -837,20 +829,29 @@ ${g ? g.length ? h`<div style="margin-top:12px">${g.map((m) => h`<button type="b
 ${b.munt ? h`<button class="gevaar" data-actie="loskoppelen" data-id="${id}">Niet meer ophalen</button>` : ''}`];
 }
 
-// Beleggingen vul je zelf in, crypto kan ook worden opgehaald. Elk deel heeft een eigen datum en opslaanknop.
-let koersdag = {};
-function koersform(rij, deel) {
-  const d = koersdag[deel] && koersdag[deel] <= vandaag() ? koersdag[deel] : vandaag(), c = deel === 'crypto';
-  return h`<form data-form="koersen" class="${c ? '' : 'smal'}" style="flex-grow:0"><label class="veld">Koersen van<input type="date" name="datum" data-koersdag="${deel}" required max="${vandaag()}" value="${d}"></label>
-<div style="margin-top:12px">${rij.map((x) => { const nu = data.koersen.find((k) => k.belegging_id === x.belegging.id && k.datum === d), l = R.koersOp(data, x.belegging.id, d); return h`<label class="regel"><span>${x.belegging.naam}<span class="klein">${l ? `${eurKoers(l.koers)} op ${dag(l.datum, true)}` : 'Nog geen koers'}</span></span><span class="euro">€<input name="${x.belegging.id}" data-koers data-fijn inputmode="decimal" autocomplete="off" placeholder="0,00" aria-label="Koers van ${x.belegging.naam} in euro" value="${nu ? veldfijn(nu.koers) : ''}"></span></label>`; })}</div>
-<p class="sub" style="margin-top:12px">Koers in euro per ${c ? 'hele munt' : 'stuk'}. Een leeg veld verandert niets.</p><p class="fout" role="alert"></p><button class="${c ? 'breed' : 'hoofd'}" data-links_="Koersen opslaan">Opslaan</button></form>`;
+// Eén datum en één formulier voor alles. Elke belegging en munt staat er één keer in, met een invulveld.
+let koersdag = '';
+function koersregels(titel, rij, d) {
+  const c = titel === 'Crypto';
+  return h`<h2>${titel}</h2>${c && rij.some((x) => x.belegging.munt) ? h`<button type="button" class="breed" style="margin-top:8px" data-knop data-actie="haalkoersen">Cryptokoersen ophalen</button>` : ''}
+${rij.map(({ belegging: b }) => { const nu = data.koersen.find((k) => k.belegging_id === b.id && k.datum === d), l = R.koersOp(data, b.id, d); return h`<div class="regel ${c ? '' : 'smal'}"><span><label for="koers-${b.id}">${b.naam}</label><span class="klein">${l ? `${eurKoers(l.koers)} op ${dag(l.datum, true)}` : 'Nog geen koers'}</span>${c && !b.munt ? h`<a class="klein st-koers" href="#/belegging/${b.id}/munt">Munt kiezen</a>` : ''}<span class="klein af" data-nieuw></span></span><span class="euro">€<input id="koers-${b.id}" name="${b.id}" data-koers data-fijn inputmode="decimal" autocomplete="off" placeholder="0,00" value="${nu ? veldfijn(nu.koers) : ''}"></span></div>`; })}
+<p class="klein" style="margin-top:10px">${c ? h`Koers in euro per hele munt. Ophalen gaat via <a href="https://www.coingecko.com" target="_blank" rel="noopener noreferrer">CoinGecko</a>${rij.some((x) => !x.belegging.munt) ? '. Kies per munt één keer om welke munt het gaat' : ''}.` : 'Koers in euro per stuk.'}</p>`;
 }
 function schermKoersen() {
-  const p = R.portefeuille(data, vandaag());
+  const p = R.portefeuille(data, vandaag()), d = koersdag && koersdag <= vandaag() ? koersdag : vandaag();
   const rij = (p.bezit.length ? p.bezit : p.alle).slice().sort((a, b) => a.belegging.naam.localeCompare(b.belegging.naam, 'nl'));
   if (!rij.length) return [h`<h1 style="font-size:22px">Koersen</h1><p class="sub" style="margin-top:12px">Boek eerst een aankoop. Daarna werk je hier de koersen bij.</p>`, 'koersen'];
   const munten = rij.filter((x) => x.belegging.categorie === 'Crypto'), rest = rij.filter((x) => x.belegging.categorie !== 'Crypto');
-  return [h`<h1 style="font-size:22px">Koersen</h1>${rest.length ? h`<h2>Beleggingen</h2>${koersform(rest, 'beleggingen')}` : ''}${munten.length ? cryptoblok(munten) : ''}`, 'koersen'];
+  return [h`<div class="balk"><h1 style="font-size:22px">Koersen</h1><a class="tekst" data-annuleer data-actie="koersenterug" href="#/koersen">Annuleren</a></div>
+<form data-form="koersen" style="flex-grow:0"><label class="veld" style="margin-top:0">Koersen van<input type="date" name="datum" data-koersdag required max="${vandaag()}" value="${d}"></label>
+${rest.length ? koersregels('Beleggingen', rest, d) : ''}${munten.length ? koersregels('Crypto', munten, d) : ''}
+<p class="fout" data-los role="alert"></p><button class="hoofd">Koersen opslaan</button></form>`, 'koersen'];
+}
+// Een andere datum kiezen. Wat je al hebt getypt of opgehaald, blijft staan.
+function naarKoersdag(d) {
+  const eigen = $$('[data-koers]', app).filter((i) => i.value !== i.defaultValue).map((i) => [i.name, i.value, $('[data-nieuw]', i.closest('.regel')).textContent]);
+  koersdag = d; teken();
+  for (const [n, w, t] of eigen) { const i = $$('[data-koers]', app).find((x) => x.name === n); if (i) { i.value = w; $('[data-nieuw]', i.closest('.regel')).textContent = t; } }
 }
 
 // Eén eerder ingevoerde koers wijzigen of verwijderen, vanaf de pagina van de belegging.
@@ -940,7 +941,7 @@ const belegformulieren = {
     if (!uit.length && !weg.length) throw new Error('Vul minstens één koers in.');
     if (uit.length) await db.bewaar('koersen', uit);
     for (const id of weg) await db.wis('koersen', { belegging_id: id, datum: d });
-    koersdag = {};
+    koersdag = '';
   },
   async koers(f) { await db.bewaar('koersen', [{ belegging_id: f.dataset.id, datum: f.dataset.datum, koers: eisFijn(f.koers.value, 'Koers', '98,50') }]); },
   async naam(f) {
@@ -948,23 +949,25 @@ const belegformulieren = {
     await db.bewaar(tabel, [{ ...oud, naam: eisNaam(tabel, f.naam.value, id), ...(f.categorie ? { categorie: f.categorie.value } : {}) }]);
   }
 };
-// Haalt de prijzen op en bewaart ze als koers van vandaag. Geeft de namen terug waarvoor het niet lukte.
-async function haalKoersen(lijst) {
-  const p = await K.prijzen([...new Set(lijst.map((b) => b.munt))]);
-  const goed = lijst.filter((b) => p[b.munt] && (!p[b.munt].tijd || Date.now() / 1000 - p[b.munt].tijd < 7 * 86400));
-  if (goed.length) await db.bewaar('koersen', goed.map((b) => ({ belegging_id: b.id, datum: vandaag(), koers: p[b.munt].koers })));
-  return lijst.filter((b) => !goed.includes(b)).map((b) => b.naam);
-}
 const belegacties = {
-  async haalkoersen() {
-    const lijst = crypto_(R.portefeuille(data, vandaag())).map((x) => x.belegging).filter((b) => b.munt);
-    let mis = [];
-    await doe(async () => { mis = await haalKoersen(lijst); if (mis.length === lijst.length) throw new Error(`Geen recente prijs gevonden voor ${mis.join(', ')}. Vul de koers zelf in.`); }, 'Cryptokoersen bijgewerkt', '/koersen');
-    if (mis.length && mis.length < lijst.length) toast(`Bijgewerkt, behalve ${mis.join(', ')}. Vul die koers zelf in.`);
+  // Zet de prijzen van nu in de velden. Ze worden pas bewaard met Koersen opslaan.
+  haalkoersen() {
+    return doe(async () => {
+      const lijst = $$('[data-koers]', app).map((i) => data.beleggingen.find((b) => b.id === i.name)).filter((b) => b?.categorie === 'Crypto' && b.munt);
+      const p = await K.prijzen([...new Set(lijst.map((b) => b.munt))]);
+      const goed = lijst.filter((b) => p[b.munt] && (!p[b.munt].tijd || Date.now() / 1000 - p[b.munt].tijd < 7 * 86400)), mis = lijst.filter((b) => !goed.includes(b)).map((b) => b.naam);
+      if (!goed.length) throw new Error(`Geen recente prijs gevonden voor ${mis.join(', ')}. Vul de koers zelf in.`);
+      if (location.hash !== '#/koersen') return false;
+      if ($('[data-koersdag]').value !== vandaag()) naarKoersdag(vandaag());
+      for (const b of goed) { const i = $$('[data-koers]', app).find((x) => x.name === b.id); i.value = veldfijn(p[b.munt].koers); $('[data-nieuw]', i.closest('.regel')).textContent = 'Opgehaald, nog niet opgeslagen'; }
+      toast(mis.length ? `Ingevuld, behalve ${mis.join(', ')}. Vul die koers zelf in.` : 'Koersen ingevuld. Sla ze nog op.');
+      return false;
+    });
   },
+  koersenterug() { koersdag = ''; teken(); },
   kiesmunt(k) {
     const b = data.beleggingen.find((x) => x.id === k.dataset.id);
-    doe(async () => { const n = { ...b, munt: k.dataset.munt }; await db.bewaar('beleggingen', [n]); gevonden = { id: '', tekst: '', munten: null }; await haalKoersen([n]).catch(() => {}); }, 'Munt gekozen', '/koersen');
+    doe(async () => { const n = { ...b, munt: k.dataset.munt }; await db.bewaar('beleggingen', [n]); gevonden = { id: '', tekst: '', munten: null }; }, 'Munt gekozen', '/koersen');
   },
   loskoppelen(k) { const b = data.beleggingen.find((x) => x.id === k.dataset.id); doe(() => db.bewaar('beleggingen', [{ ...b, munt: null }]), 'Koers wordt niet meer opgehaald', `/belegging/${b.id}`); },
   wiskoers(k) { const { id, datum } = k.dataset; if (confirm('Deze koers verwijderen? Dit kan niet ongedaan worden gemaakt.')) doe(() => db.wis('koersen', { belegging_id: id, datum }), 'Koers verwijderd', `/belegging/${id}`); },
@@ -1007,13 +1010,13 @@ function vakken() {
   for (const kop_ of $$('h2', app)) {
     const vak = document.createElement('section'); vak.className = 'blok'; if ('voor' in kop_.dataset) vak.dataset.voor = '';
     kop_.before(vak); vak.append(kop_);
-    while (vak.nextElementSibling && !vak.nextElementSibling.matches('h2,nav,.niveau,section,.hoofd,.gevaar,.duw,[data-los],[data-deel]')) vak.append(vak.nextElementSibling);
+    while (vak.nextElementSibling && !vak.nextElementSibling.matches('h2,nav,.niveau,section,.hoofd,.gevaar,.duw,[data-los]')) vak.append(vak.nextElementSibling);
   }
 }
 // Op een breed scherm staan menu, totalen en knoppen links vast en scrolt de rest rechts. Op een telefoon staan niveau en menu bovenaan en volgt de rest eronder.
 function indelen(tab) {
-  const delen = [...app.children], vakjes = delen.some((x) => x.matches('.blok:not([data-voor]),[data-deel]') || (x.matches('form') && $('.blok', x)));
-  const begin = delen.find((x) => vakjes ? x.matches('.blok:not([data-voor]),[data-deel]') || (x.matches('form') && $('.blok', x)) : !tab && x.matches('form'));
+  const delen = [...app.children], vakjes = delen.some((x) => x.matches('.blok:not([data-voor])') || (x.matches('form') && $('.blok', x)));
+  const begin = delen.find((x) => vakjes ? x.matches('.blok:not([data-voor])') || (x.matches('form') && $('.blok', x)) : !tab && x.matches('form'));
   const vast = document.createElement('div'), rol = document.createElement('div');
   vast.className = 'vast'; rol.className = 'rol';
   let rechts = false;
@@ -1027,7 +1030,7 @@ const niveau = (beleg) => h`<div class="niveau"><div class="segment twee-keus" r
 const laptop = window.matchMedia('(min-width:900px)');
 let verhuisd = [];
 function knoppenplek() {
-  for (const x of verhuisd) { x.merk.replaceWith(x.el); x.el.className = x.klasse; x.el.textContent = x.tekst; }
+  for (const x of verhuisd) { x.merk.replaceWith(x.el); x.el.className = x.klasse; }
   verhuisd = [];
   $('.acties', app)?.remove();
   const vast = $('.vast', app);
@@ -1039,11 +1042,10 @@ function knoppenplek() {
   for (const el of lijst) {
     const f = el.closest('form'), merk = document.createComment('');
     if (f && el.matches('button')) { if (!f.hasAttribute('id')) f.setAttribute('id', `invul-${verhuisd.length}`); el.setAttribute('form', f.getAttribute('id')); }
-    el.thuis = el.closest('form,[data-deel]');
-    verhuisd.push({ el, merk, klasse: el.className, tekst: el.textContent });
+    el.thuis = el.closest('form');
+    verhuisd.push({ el, merk, klasse: el.className });
     el.replaceWith(merk);
     if (el.matches('[data-annuleer]')) el.className = 'knop licht';
-    if (el.dataset.links_) el.textContent = el.dataset.links_;
     plek_.append(el);
   }
   vast.append(plek_);
@@ -1200,7 +1202,7 @@ const acties = {
   terugzetten() { $('[data-bestand]').click(); }
 };
 document.addEventListener('click', (e) => {
-  const k = e.target.closest('[data-actie]'); if (k && !bezig) { actiedeel = k.thuis || k.closest('form,[data-deel]'); return acties[k.dataset.actie](k); }
+  const k = e.target.closest('[data-actie]'); if (k && !bezig) { actiedeel = k.thuis || k.closest('form'); return acties[k.dataset.actie](k); }
   const m = e.target.closest('[data-maand]');
   if (m) { if (m.dataset.maand) $('[data-maandtekst]').textContent = m.dataset.maand[0].toUpperCase() + m.dataset.maand.slice(1); $$('[data-maand]').forEach((x) => x.setAttribute('aria-pressed', x === m && x.getAttribute('aria-pressed') !== 'true')); }
   const f = e.target.closest('[data-filter]'); if (f) { filter = f.dataset.filter; teken(); }
@@ -1209,7 +1211,7 @@ document.addEventListener('change', async (e) => {
   const t = e.target;
   if ('bkeuze' in t.dataset) { bkeuze = t.value; teken(); }
   if (t.dataset.mf) { mfilter[t.dataset.mf] = t.value; teken(); }
-  if ('koersdag' in t.dataset && t.value) { koersdag[t.dataset.koersdag] = t.value; teken(); }
+  if ('koersdag' in t.dataset && t.value) naarKoersdag(t.value);
   if (t.dataset.bf) { bfilter[t.dataset.bf] = t.value; teken(); }
   if (t.dataset.inst === 'jaar') doe(() => db.bewaar('instellingen', [{ stortdag: data.instellingen.stortdag, jaar_in_beeld: Number(t.value) }]), `${t.value} wordt getoond`);
   if (t.dataset.inst === 'dag') {

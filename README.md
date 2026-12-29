@@ -11,6 +11,8 @@ Persoonlijke app om spaarpotjes te beheren op telefoon en computer. De app draai
 - Brede weergave op de laptop: links staan menu, totalen en knoppen vast, rechts scrollen de potjes, boekingen en andere lijsten. Dezelfde app schakelt zelf tussen laptop en telefoon.
 - Vaste niveaus bovenaan elk scherm, ook op de telefoon: eerst Spaarpotjes of Beleggingen met het jaar, daaronder het bijbehorende menu. Het menu onderaan is vervallen.
 - Op de laptop staan opslaan, verwijderen en annuleren op alle invulschermen links bij elkaar.
+- Koersen in één scherm met één datum. Elke belegging en munt staat er één keer in. Opgehaalde cryptokoersen worden eerst ingevuld en pas bewaard met Koersen opslaan.
+- Opgelost: de knop Verwachting aanpassen bij een potje is weer helemaal zichtbaar.
 - Database: geen wijziging. `database-v1.02.sql` moet wel zijn uitgevoerd.
 
 ### v1.03 (29 december 2026)
