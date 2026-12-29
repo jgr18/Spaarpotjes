@@ -2,9 +2,16 @@
 
 Persoonlijke app om spaarpotjes te beheren op telefoon en computer. De app draait op GitHub Pages en bewaart de gegevens in Supabase, afgeschermd per account. In deze repository staat alleen de code, geen persoonlijke gegevens.
 
-**Huidige versie:** v1.03
+**Huidige versie:** v1.04
 
 ## Versies
+
+### v1.04 (29 december 2026)
+
+- Brede weergave op de laptop: links staan menu, totalen en knoppen vast, rechts scrollen de potjes, boekingen en andere lijsten. Dezelfde app schakelt zelf tussen laptop en telefoon.
+- Vaste niveaus bovenaan elk scherm, ook op de telefoon: eerst Spaarpotjes of Beleggingen met het jaar, daaronder het bijbehorende menu. Het menu onderaan is vervallen.
+- Op de laptop staan opslaan, verwijderen en annuleren op alle invulschermen links bij elkaar.
+- Database: geen wijziging. `database-v1.02.sql` moet wel zijn uitgevoerd.
 
 ### v1.03 (29 december 2026)
 

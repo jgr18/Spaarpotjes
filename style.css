@@ -4,7 +4,6 @@
 html{-webkit-text-size-adjust:100%}
 body{margin:0;background:#eef1f2;color:var(--inkt);font:16px/1.4 Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums}
 main{max-width:480px;min-height:100dvh;margin:0 auto;background:#fff;padding:16px 20px calc(24px + env(safe-area-inset-bottom));display:flex;flex-direction:column}
-main.metnav{padding-bottom:calc(100px + env(safe-area-inset-bottom))}
 h1{margin:0;font-size:26px;line-height:1.2;overflow-wrap:anywhere}h2{margin:28px 0 4px;font-size:17px}p{margin:0}
 a{color:var(--accent)}button,input,select,textarea{font:inherit;color:inherit}
 button,.knop{cursor:pointer;min-height:44px;border-radius:10px;border:1px solid var(--accent);background:#fff;color:var(--accent);font-weight:600;font-size:15px;padding:0 14px;display:inline-flex;align-items:center;justify-content:center;text-decoration:none;text-align:center}
@@ -43,9 +42,9 @@ fieldset{margin:20px 0 0;padding:0;border:0;min-width:0}legend{padding:0;font-si
 .regel{padding:6px 0;display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:54px;border-bottom:1px solid var(--lijn);font-size:15px;font-weight:500}.regel>span{min-width:0;overflow-wrap:anywhere}.regel input{width:104px;min-height:44px;text-align:right;flex-shrink:0;font-size:16px}
 .regel .klein{display:block;font-weight:400}.regel .klein.af{color:var(--oranje)}
 .duw{flex-grow:1;min-height:24px}.fout{color:var(--rood);font-size:14px;min-height:20px;margin:10px 0}
-nav{position:fixed;inset:auto 0 0;margin:0 auto;max-width:480px;background:#fff;border-top:1px solid #c9d1d3;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));align-items:center;justify-items:center;height:calc(76px + env(safe-area-inset-bottom));padding-bottom:env(safe-area-inset-bottom);font-size:14px}
+nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));align-items:center;justify-items:center;font-size:15px}
 nav a{padding:14px 4px;color:var(--grijs);text-decoration:none}nav [aria-current]{font-weight:700;color:var(--accent)}nav .plus{width:52px;height:52px;padding:0;border-radius:26px;background:var(--accent);display:flex;align-items:center;justify-content:center}
-#toast{position:fixed;left:50%;bottom:100px;transform:translateX(-50%);background:var(--inkt);color:#fff;border-radius:10px;padding:12px 16px;font-size:15px;max-width:min(440px,90vw);width:max-content;opacity:0;pointer-events:none}#toast.aan{opacity:1}
+#toast{position:fixed;left:50%;bottom:calc(32px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--inkt);color:#fff;border-radius:10px;padding:12px 16px;font-size:15px;max-width:min(440px,90vw);width:max-content;opacity:0;pointer-events:none}#toast.aan{opacity:1}
 .laden{margin:auto;color:var(--grijs)}.oefen{background:#fdf1dc;color:#6b3f00;font-size:13px;padding:8px 20px;margin:-16px -20px 12px;text-align:center}
 h3{margin:18px 0 0;font-size:15px}
 .meter.tijd{margin:4px 0}.meter.tijd u{position:absolute;top:-4px;width:2px;height:16px;margin-left:-1px;background:var(--inkt);box-shadow:0 0 0 1.5px #fff}
@@ -85,3 +84,28 @@ summary{cursor:pointer;padding:12px 0;font-size:15px;color:var(--accent);font-we
 .blok>.kaart{margin:10px 0 8px;background:#eef1f2;color:var(--inkt)}
 .blok>:last-child:not(.boeking,.potje,.feit,.regel,.extra){margin-bottom:10px}
 .smal input[data-koers]{width:104px}.regel input[data-koers]{padding:0 10px}
+/* Telefoon: één kolom met bovenaan het niveau en het menu. Die blijven in beeld. */
+.vast,.rol{display:contents}[data-links]{order:1}
+.niveau{display:flex;gap:6px;align-items:center;order:-2;flex:none}.niveau .segment{flex:1;margin:0;padding:3px}.niveau .segment a{font-size:13px;min-height:40px}.niveau .knop{min-height:46px;padding:0 11px}.niveau .icoon{width:46px;padding:0}
+.indeling nav{order:-1;flex:none;height:58px;border-bottom:1px solid #c9d1d3}.indeling nav .plus{width:44px;height:44px;min-height:44px}.indeling .oefen{order:-3}
+@media (max-width:899px){
+main.indeling{padding-top:0}.niveau{background:#fff;margin:0 -20px;padding:10px 20px 2px}.indeling nav{background:#fff;margin:0 -20px 12px;padding:0 20px}.indeling .oefen{margin-top:0;margin-bottom:0}
+.indeling .niveau{position:sticky;top:0;z-index:3}.indeling nav{position:sticky;top:58px;z-index:3}html{scroll-padding-top:124px}
+}
+/* Laptop: links vast, rechts scrollen */
+@media (min-width:900px){
+main.indeling{--boven:0px;display:grid;grid-template-columns:380px minmax(0,1fr);gap:0 36px;align-items:start;max-width:1160px;padding:0 28px}
+.indeling .vast{display:flex;flex-direction:column;position:sticky;top:var(--boven);max-height:calc(100dvh - var(--boven));overflow-y:auto;padding:16px 0 20px}
+.indeling .rol{display:flex;flex-direction:column;padding:20px 0 40px;min-width:0}.indeling .rol.invul{max-width:600px}.indeling .rol.invul>form{border:1px solid #cfdcdf;border-radius:12px;padding:0 18px 10px}.indeling .rol :is(.duw,.fout:empty),.indeling .vast .balk:empty{display:none}
+.indeling .niveau{gap:8px;margin-bottom:6px}main.indeling .vast .niveau .segment{margin:0}.niveau .segment a{font-size:14px}
+.acties{display:flex;flex-direction:column;gap:10px;margin-top:20px}.acties :is(.knop,button){width:100%;min-height:50px;margin:0!important;border-radius:12px;font-size:16px}.acties .gevaar{border-color:var(--rood)}
+.indeling .rol>.blok:first-child,.indeling .rol>:first-child>.blok:first-child{margin-top:0}
+.indeling nav{height:60px;margin:0 0 14px;width:100%}
+
+.indeling .verloop text{font-size:6px;stroke-width:2px}.indeling .verloop :is(path,line){vector-effect:non-scaling-stroke}.indeling .verloop circle{r:3px;stroke-width:1px}
+.indeling .oefen{margin:0 0 12px}
+}
+@media (min-width:900px) and (max-height:780px){
+.indeling .vast{padding:8px 0 12px}.indeling .vast nav{height:52px;margin-bottom:8px}.indeling .vast .groot{font-size:36px}.indeling .vast :is(.segment,.cijfers,.kaart){margin-top:10px}.indeling .vast .cijfers{padding:8px 0}.indeling .vast .kaart{padding:10px 14px}.indeling .vast .blok{margin-top:12px}.acties{margin-top:12px;gap:8px}.acties :is(.knop,button){min-height:44px}.indeling .vast .chips{margin:10px 0 0}.indeling .vast [data-links]{margin-top:10px!important}
+}
+@media (max-width:349px){.niveau .segment a{font-size:12px}.niveau .knop{padding:0 7px}.niveau .icoon{width:40px;padding:0}}
