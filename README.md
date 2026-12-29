@@ -2,9 +2,16 @@
 
 Persoonlijke app om spaarpotjes te beheren op telefoon en computer. De app draait op GitHub Pages en bewaart de gegevens in Supabase, afgeschermd per account. In deze repository staat alleen de code, geen persoonlijke gegevens.
 
-**Huidige versie:** v1.01
+**Huidige versie:** v1.02
 
 ## Versies
+
+### v1.02 (29 december 2026)
+
+- Cryptokoersen in euro's ophalen met één knop, via CoinGecko. Per munt kies je één keer om welke munt het gaat. Aantallen en bedragen worden niet verstuurd.
+- Opgelost: heel kleine koersen, zoals 0,000002404, kunnen worden ingevuld en worden volledig getoond.
+- Punten tussen de duizendtallen bij aantallen en koersen, ook tijdens het typen.
+- Database: `database-v1.02.sql` uitvoeren in Supabase.
 
 ### v1.01 (29 december 2026)
 

@@ -76,3 +76,4 @@ h3.gestopt{margin-top:24px;color:var(--grijs)}.dof,.dof b{color:var(--grijs)}
 .vastpotje{font-size:16px;color:var(--inkt);overflow-wrap:anywhere}
 h2.rij{align-items:baseline}h2 .klein{font-weight:400}.kaart .veld{color:inherit}
 summary{cursor:pointer;padding:12px 0;font-size:15px;color:var(--accent);font-weight:500}
+.regel input[data-koers]{width:150px}
