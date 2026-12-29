@@ -74,3 +74,5 @@ h3.gestopt{margin-top:24px;color:var(--grijs)}.dof,.dof b{color:var(--grijs)}
 .verdeel.rest{margin-top:16px;padding:12px 14px;border-radius:12px;background:var(--accentbg);align-items:flex-end;justify-content:space-between;gap:16px}.verdeel.rest label{flex:1 1 0;min-width:0;display:flex;flex-direction:column;gap:6px;font-size:14px;color:var(--accent)}.verdeel.rest b{font-size:20px;line-height:50px;white-space:nowrap}
 .extrabalk{display:flex;gap:2px;height:10px}.extrabalk i{background:#185fa5;border-radius:2px}.extrabalk.verwacht i{background:#cfe0f1;box-shadow:inset 0 0 0 1px #185fa5}.legenda i.licht-vak{background:#cfe0f1;box-shadow:inset 0 0 0 1px #185fa5}
 .vastpotje{font-size:16px;color:var(--inkt);overflow-wrap:anywhere}
+h2.rij{align-items:baseline}h2 .klein{font-weight:400}.kaart .veld{color:inherit}
+summary{cursor:pointer;padding:12px 0;font-size:15px;color:var(--accent);font-weight:500}

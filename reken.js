@@ -367,3 +367,71 @@ export function jaaroverzicht(data, st, vandaag) {
   const afwijking = voorbij ? [] : st.potjes.map((s) => ({ s, ...verwachting(s, jaar) })).filter((x) => x.ruimte).sort(naam);
   return { afwijking, ruimte: som(afwijking, 'ruimte'), voorbij, samen, snel, eind, totaal: som(eind, 'eind'), verloop, nu: dagpunt, ontvangen: lenen('leenIn'), gegeven: lenen('leenUit'), bank, vergelijk, heeftVorig: !!vorig };
 }
+
+// ---------- beleggingen ----------
+// Geld in hele centen. Aantallen op acht decimalen, zodat ook kleine delen van een munt kloppen.
+const stuks = (n) => Math.round(n * 1e8) / 1e8;
+const opVolgorde = (a, b) => a.datum.localeCompare(b.datum) || (a.soort === 'verkoop') - (b.soort === 'verkoop') || String(a.created_at || '').localeCompare(String(b.created_at || ''));
+// Een geplande mutatie telt pas mee als zij is bevestigd.
+export const teltMee = (m, dag) => !m.gepland && m.datum <= dag;
+// Wat een mutatie doet met het geldsaldo op het platform.
+export function geldmutatie(m) {
+  const k = cent(m.kosten), w = Math.round(Number(m.aantal || 0) * Number(m.koers || 0) * 100), b = cent(m.bedrag);
+  return { storting: b, opname: -b, aankoop: -w - k, verkoop: w - k, dividend: b - k, kosten: -b }[m.soort];
+}
+// Laatst bekende koers: een ingevoerde koers, of anders die van je laatste aankoop of verkoop.
+export function koersOp(data, id, dag) {
+  let uit = null;
+  for (const m of data.mutaties) if (m.belegging_id === id && Number(m.koers) > 0 && teltMee(m, dag) && (!uit || m.datum >= uit.datum)) uit = { datum: m.datum, koers: Number(m.koers) };
+  for (const k of data.koersen) if (k.belegging_id === id && k.datum <= dag && (!uit || k.datum >= uit.datum)) uit = { datum: k.datum, koers: Number(k.koers) };
+  return uit;
+}
+export function portefeuille(data, dag, metGepland = false) {
+  const pos = new Map(data.beleggingen.map((b) => [b.id, { belegging: b, aantal: 0, kostprijs: 0, gerealiseerd: 0, inkomsten: 0, laatste: 0 }]));
+  const geld = new Map(data.platforms.map((p) => [p.id, 0]));
+  let inleg = 0, inkomsten = 0, los = 0, kosten = 0;
+  for (const m of data.mutaties.filter((x) => metGepland || teltMee(x, dag)).sort(opVolgorde)) {
+    const g = geldmutatie(m), p = pos.get(m.belegging_id), n = Number(m.aantal || 0);
+    geld.set(m.platform_id, (geld.get(m.platform_id) || 0) + g);
+    kosten += m.soort === 'kosten' ? -g : cent(m.kosten);
+    if (m.soort === 'storting' || m.soort === 'opname') inleg += g;
+    if (m.soort === 'kosten') los += g;
+    if (m.soort === 'dividend') { inkomsten += g; if (p) p.inkomsten += g; }
+    if (m.soort === 'aankoop') { p.aantal = stuks(p.aantal + n); p.kostprijs -= g; p.laatste = Number(m.koers); }
+    if (m.soort === 'verkoop') {
+      // Gemiddelde kostprijs. Gaat alles weg, dan ook de hele kostprijs, zonder afrondingsrest.
+      const deel = n >= p.aantal ? p.kostprijs : Math.round(p.kostprijs * n / p.aantal);
+      p.aantal = stuks(p.aantal - n); p.kostprijs -= deel; p.gerealiseerd += g - deel; p.laatste = Number(m.koers);
+    }
+  }
+  const alle = [...pos.values()].map((p) => {
+    const k = koersOp(data, p.belegging.id, dag) || (p.laatste ? { datum: dag, koers: p.laatste } : null);
+    const waarde = k ? Math.round(p.aantal * k.koers * 100) : 0;
+    return { ...p, koers: k, waarde, resultaat: waarde - p.kostprijs };
+  });
+  const som = (f) => alle.reduce((t, p) => t + f(p), 0), belegd = som((p) => p.waarde), saldo = [...geld.values()].reduce((t, x) => t + x, 0);
+  return { alle, bezit: alle.filter((p) => p.aantal > 0), geld, belegd, saldo, totaal: belegd + saldo, inleg, resultaat: belegd + saldo - inleg, koersresultaat: som((p) => p.resultaat), gerealiseerd: som((p) => p.gerealiseerd), inkomsten, los, kosten };
+}
+// Controle vooraf: nooit meer verkopen dan je hebt, en hoe ver een geldsaldo aan het eind van een dag onder nul komt.
+export function controle(data, metGepland) {
+  const rij = data.mutaties.filter((m) => metGepland || !m.gepland).sort(opVolgorde), heb = new Map(), geld = new Map(), diep = new Map();
+  let teVeel = null;
+  rij.forEach((m, i) => {
+    if (m.soort === 'aankoop' || m.soort === 'verkoop') {
+      const n = stuks((heb.get(m.belegging_id) || 0) + (m.soort === 'aankoop' ? 1 : -1) * Number(m.aantal));
+      if (n < 0) teVeel ||= m; heb.set(m.belegging_id, n);
+    }
+    geld.set(m.platform_id, (geld.get(m.platform_id) || 0) + geldmutatie(m));
+    if (rij[i + 1]?.datum !== m.datum) for (const [p, s] of geld) diep.set(p, Math.min(s, diep.get(p) || 0));
+  });
+  return { teVeel, diep };
+}
+// Totale waarde en eigen inleg op elke dag waarop er iets veranderde.
+export function belegverloop(data, dag) {
+  const d = new Set([...data.mutaties.filter((m) => teltMee(m, dag)), ...data.koersen.filter((k) => k.datum <= dag)].map((x) => x.datum));
+  if (!d.size) return [];
+  const eerste = data.mutaties.filter((m) => teltMee(m, dag)).map((m) => m.datum).sort()[0];
+  return [...d.add(dag)].filter((x) => x >= eerste).sort().map((x) => { const p = portefeuille(data, x); return { datum: x, waarde: p.totaal, inleg: p.inleg }; });
+}
+// Vergelijkt namen zonder hoofdletters, spaties en leestekens, zodat dezelfde belegging niet twee keer ontstaat.
+export const kaleNaam = (s) => String(s).toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g, '');

@@ -1,8 +1,8 @@
 // Verbinding met Supabase, plus een oefenversie die alles alleen in het geheugen bewaart.
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 export const ingesteld = /^https:\/\/\S+$/.test(SUPABASE_URL) && SUPABASE_KEY.length > 20;
-const TABELLEN = ['potjes', 'potje_jaar', 'boekingen', 'inleg_plan', 'jaren', 'extras', 'ontvangsten'];
-const SLEUTEL = { potjes: 'id', potje_jaar: 'potje_id,jaar', boekingen: 'id', inleg_plan: 'potje_id,periode', jaren: 'user_id,jaar', instellingen: 'user_id', push: 'user_id,endpoint', extras: 'id', ontvangsten: 'id' };
+const TABELLEN = ['potjes', 'potje_jaar', 'boekingen', 'inleg_plan', 'jaren', 'extras', 'ontvangsten', 'platforms', 'beleggingen', 'mutaties', 'koersen'];
+const SLEUTEL = { potjes: 'id', potje_jaar: 'potje_id,jaar', boekingen: 'id', inleg_plan: 'potje_id,periode', jaren: 'user_id,jaar', instellingen: 'user_id', push: 'user_id,endpoint', extras: 'id', ontvangsten: 'id', platforms: 'id', beleggingen: 'id', mutaties: 'id', koersen: 'belegging_id,datum' };
 
 export function echteDb() {
   // Eigen naam voor de sessie: andere apps op hetzelfde adres delen anders deze login.
@@ -45,7 +45,7 @@ export function oefenDb(vandaag) {
     d.potjes.push(p);
     d.potje_jaar.push({ potje_id: p.id, jaar: j, methode, maandbedrag: m, jaarbedrag: m * 12, streefbedrag: streef, doelbedrag: methode === 'eenmalig' ? 900 : 0, datum: methode === 'doorlopend' ? null : `${j + 1}-07-01` });
   }
-  d = { extras: [], ontvangsten: [], ...d };
+  d = { extras: [], ontvangsten: [], platforms: [], beleggingen: [], mutaties: [], koersen: [], ...d };
   const zelfde = (t, a, b) => SLEUTEL[t].split(',').filter((k) => k !== 'user_id').every((k) => a[k] === b[k]);
   const zet = (t, r) => { const i = d[t].findIndex((x) => zelfde(t, x, r)); if (i < 0) d[t].push({ id: id(), created_at: new Date(Date.now() + d[t].length).toISOString(), ...r }); else d[t][i] = { ...d[t][i], ...r }; };
   return {
@@ -64,7 +64,7 @@ export function oefenDb(vandaag) {
     async rpc(n, a) {
       if (n === 'start_jaar') { d.jaren.push({ jaar: a.p_jaar, afgesloten: false }); a.p_potjes.forEach((c) => zet('potje_jaar', { ...c, jaar: a.p_jaar })); d.instellingen.jaar_in_beeld = a.p_jaar; }
       if (n === 'bewaar_potje') { zet('potjes', a.p_potje); a.p_jaren.forEach((c) => zet('potje_jaar', { ...c, potje_id: a.p_potje.id })); }
-      if (n === 'terugzetten') { const { instellingen, jaren, potjes, potje_jaar, boekingen, inleg_plan, extras = [], ontvangsten = [] } = structuredClone(a.p); d = { instellingen, jaren, potjes, potje_jaar, boekingen, inleg_plan, extras, ontvangsten }; }
+      if (n === 'terugzetten') { const { instellingen, jaren, potjes, potje_jaar, boekingen, inleg_plan, extras = [], ontvangsten = [], platforms = d.platforms, beleggingen = d.beleggingen, mutaties = d.mutaties, koersen = d.koersen } = structuredClone(a.p); d = { instellingen, jaren, potjes, potje_jaar, boekingen, inleg_plan, extras, ontvangsten, platforms, beleggingen, mutaties, koersen }; }
       if (n === 'boek_extra') { d.boekingen = d.boekingen.filter((x) => x.ontvangst_id !== a.p_ontvangst.id); zet('ontvangsten', a.p_ontvangst); a.p_boekingen.forEach((x) => zet('boekingen', x)); }
       if (n === 'wis_ontvangst') { d.boekingen = d.boekingen.filter((x) => x.ontvangst_id !== a.p_id); d.ontvangsten = d.ontvangsten.filter((x) => x.id !== a.p_id); }
     }

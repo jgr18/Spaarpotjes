@@ -2,7 +2,7 @@ import * as R from './reken.js';
 import { ingesteld, echteDb, oefenDb } from './db.js';
 import * as M from './melding.js';
 
-const VERSIE = 'v0.9';
+const VERSIE = 'v1.01';
 const $ = (s, el = document) => el.querySelector(s), $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const app = $('#app');
 let db, data, bezig = false, filter = 'alle', bfilter = { potje: '', soort: '' }, geladenOp = 0;
@@ -83,7 +83,9 @@ async function doe(werk, klaar, naar, vervang = true) {
 }
 
 // ---------- onderdelen ----------
-const nav = (a) => h`<nav aria-label="Menu"><a href="#/" ${a === 'potjes' ? h`aria-current="page"` : ''}>Potjes</a><a href="#/boekingen" ${a === 'boekingen' ? h`aria-current="page"` : ''}>Boekingen</a><a href="#/inleg" ${a === 'inleg' ? h`aria-current="page"` : ''}>Inleg</a>${dicht() ? h`<span></span>` : h`<a class="plus" href="#/boeken" aria-label="Nieuwe boeking"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></a>`}</nav>`;
+const nav = (a) => h`<nav aria-label="Menu"><a href="#/" ${a === 'potjes' ? h`aria-current="page"` : ''}>Potjes</a><a href="#/boekingen" ${a === 'boekingen' ? h`aria-current="page"` : ''}>Boekingen</a><a href="#/inleg" ${a === 'inleg' ? h`aria-current="page"` : ''}>Inleg</a>${dicht() ? h`<span></span>` : PLUS('/boeken')}</nav>`;
+const PLUS = (h_) => h`<a class="plus" href="#${h_}" aria-label="${h_ === '/mutatie' ? 'Nieuwe mutatie' : 'Nieuwe boeking'}"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></a>`;
+const belegnav = (a) => h`<nav aria-label="Menu">${[['beleggen', 'Overzicht'], ['mutaties', 'Mutaties'], ['koersen', 'Koersen']].map(([k, t]) => h`<a href="#/${k}" ${a === k ? h`aria-current="page"` : ''}>${t}</a>`)}${PLUS('/mutatie')}</nav>`;
 const kop = (terug, tekst = 'Terug', rechts = '') => h`<div class="balk"><a class="tekst" href="#${terug}">${tekst}</a>${rechts}</div>`;
 const kopTitel = (t, terug) => h`<div class="balk"><h1 style="font-size:20px">${t}</h1><a class="tekst" href="#${terug}">Annuleren</a></div>`;
 const feit = (k, v, c = '') => h`<div class="rij feit"><span>${k}</span><b class="${c}">${v}</b></div>`;
@@ -162,7 +164,7 @@ function schermOverzicht() {
   const klaar = klaarstaand();
   const chip = (id, t) => h`<button data-filter="${id}" aria-pressed="${filter === id}">${t}</button>`;
   return [h`<div class="balk"><h1 style="font-size:22px">Spaarpotjes</h1><div style="display:flex;gap:8px"><a class="knop licht" href="#/instellingen" aria-label="Jaar ${jaar()}, wijzigen">${jaar()}</a><a class="knop licht icoon" href="#/instellingen" aria-label="Instellingen"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg></a></div></div>
-${bevroren()}
+${onderdeel('potjes')}${bevroren()}
 <p class="sub" style="margin-top:16px">Samen in alle potjes${jaar() < l ? `, eind ${jaar()}` : ''}</p><p class="groot">${eur(st.saldo)}</p>
 <div class="drie cijfers"><div><span class="klein">Ingelegd</span><b>${eur(st.inleg)}</b><span class="klein">van ${eur(st.gepland)}</span>${st.apart ? h`<span class="klein" style="display:block">+ ${eur(st.apart)} extra's</span>` : ''}</div><div><span class="klein">Uitgegeven</span><b>${eur(st.uitgaven)}</b><span class="klein">dit jaar</span></div><div><span class="klein">In te halen</span><b>${eur(st.inhalen)}</b><span class="klein">${st.inhalenBij === 1 ? 'bij 1 potje' : `bij ${st.inhalenBij} potjes`}</span></div></div>
 <a class="knop breed licht" style="margin-top:12px" href="#/jaaroverzicht">Jaaroverzicht ${jaar()}</a>
@@ -652,6 +654,243 @@ const schermLogin = () => [h`<h1 style="margin-top:72px">Spaarpotjes</h1><p clas
 <form data-form="login" style="margin-top:16px"><label class="veld">E-mailadres<input name="email" type="email" required autocomplete="username"></label><label class="veld">Wachtwoord<input name="ww" type="password" required autocomplete="current-password"></label><p class="fout" role="alert"></p><button class="hoofd">Inloggen</button></form>`];
 const schermNietIngesteld = () => [h`<h1 style="margin-top:72px">Bijna klaar</h1><p class="sub" style="margin-top:8px">De app is nog niet verbonden met Supabase. Vul de twee waarden in het bestand config.js in, zoals in de handleiding staat.</p><button class="hoofd" style="margin-top:24px" data-actie="oefen">Alvast rondkijken met voorbeeldpotjes</button><p class="klein" style="margin-top:10px">Wat je daar invult, wordt niet bewaard.</p>`];
 
+// ---------- beleggingen ----------
+const CATEGORIE = ['Indexfondsen', 'Aandelen', 'Crypto'];
+const SOORT = { storting: 'Storting', opname: 'Opname', aankoop: 'Aankoop', verkoop: 'Verkoop', dividend: 'Dividend of rente', kosten: 'Kosten' };
+const metStuks = (s) => s === 'aankoop' || s === 'verkoop';
+// Aantallen en koersen mogen tot acht decimalen hebben. Een los getal als 0.002 is altijd een decimaal.
+function leesFijn(t) {
+  let s = String(t).replace(/[€\s\u00a0]/g, '');
+  if (s === '') return 0;
+  if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.');
+  else if (/^[1-9]\d{0,2}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, '');
+  return /^\d{1,9}(\.\d{1,8})?$/.test(s) ? Number(s) : null;
+}
+const eisFijn = (t, wat, vb) => { const n = leesFijn(t); if (!n) throw new Error(`${wat}: vul een geldig getal in, bijvoorbeeld ${vb}.`); return n; };
+const fijn = (n, min = 0) => Number(n).toLocaleString('nl-NL', { minimumFractionDigits: min, maximumFractionDigits: 8, useGrouping: 'always' });
+const veldfijn = (n) => Number(n) ? Number(n).toLocaleString('nl-NL', { maximumFractionDigits: 8, useGrouping: false }) : '';
+const eurKoers = (n) => '€\u00a0' + fijn(Number(n) >= 1 ? Math.round(n * 100) / 100 : n, 2);
+const plusmin = (c) => (c > 0 ? '+ ' : '') + eur(c);
+const kleurVan = (c) => c < 0 ? 'st-tekort' : c > 0 ? 'st-koers' : '';
+const procent = (deel, geheel) => geheel > 0 ? `${deel > 0 ? '+ ' : deel < 0 ? '− ' : ''}${(Math.abs(deel) / geheel * 100).toLocaleString('nl-NL', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%` : '';
+const effect = (id) => data.beleggingen.find((b) => b.id === id)?.naam || 'onbekend';
+const platform = (id) => data.platforms.find((p) => p.id === id)?.naam || 'onbekend';
+const onderdeel = (a) => h`<div class="segment twee-keus" role="group" aria-label="Onderdeel"><a href="#/" ${a === 'potjes' ? h`aria-current="page"` : ''}>Potjes</a><a href="#/beleggen" ${a === 'beleggen' ? h`aria-current="page"` : ''}>Beleggingen</a></div>`;
+const gepland = () => data.mutaties.filter((m) => m.gepland).sort((a, b) => a.datum.localeCompare(b.datum));
+
+function mutatieRegel(m) {
+  const g = R.geldmutatie(m), klaar = m.gepland && m.datum <= vandaag();
+  const sub = [dag(m.datum, true), platform(m.platform_id), metStuks(m.soort) && `${fijn(m.aantal)}\u00a0×\u00a0${eurKoers(m.koers)}`, R.cent(m.kosten) > 0 && `${eur(R.cent(m.kosten))} ${m.soort === 'dividend' ? 'ingehouden div. belasting' : 'kosten'}`, m.notitie].filter(Boolean).join(', ');
+  return h`<a class="boeking" href="#/mutatie/${m.id}"><span><b>${SOORT[m.soort]}${m.belegging_id ? ' ' + effect(m.belegging_id) : ''}</b><span class="klein">${sub}</span>${m.gepland ? h`<b class="klein st-aandacht">${klaar ? 'Nog te bevestigen' : 'Gepland'}</b>` : ''}</span><span class="${m.gepland ? 'dof' : ''}">${plusmin(g)}</span></a>`;
+}
+
+// Lijn over echte datums. Per punt: datum, waarde en eventueel de eigen inleg, in centen.
+function tijdgrafiek(punten, titel, namen) {
+  if (punten.length < 2 || punten[0].datum === punten[punten.length - 1].datum) return '';
+  const B = 336, H = 150, t = (s) => Date.UTC(...s.split('-').map((x, i) => i === 1 ? x - 1 : Number(x))), van = t(punten[0].datum), tot = t(punten[punten.length - 1].datum);
+  const w = punten.flatMap((p) => namen[1] ? [p.waarde, p.inleg] : [p.waarde]).map((c) => c / 100), nul = !!namen[1];
+  const onder = nul ? Math.min(0, ...w) : Math.min(...w), ruw = Math.max(Math.max(...w) - onder, Math.max(...w) * 0.01, 0.0001) / 3, macht = 10 ** Math.floor(Math.log10(ruw)), stap = [1, 2, 2.5, 5, 10].find((k) => k * macht >= ruw * 0.999) * macht;
+  const laag = Math.floor(onder / stap) * stap, hoog = Math.max(laag + stap, Math.ceil(Math.max(...w) / stap) * stap);
+  const X = (d) => ((t(d) - van) / (tot - van) * B).toFixed(1), Y = (v) => (H - (v - laag) / (hoog - laag) * H).toFixed(1);
+  const lijn = punten.map((p, i) => `${i ? 'L' : 'M'}${X(p.datum)} ${Y(p.waarde / 100)}`).join('');
+  const trap = nul ? punten.map((p, i) => i ? `H${X(p.datum)}V${Y(p.inleg / 100)}` : `M0 ${Y(p.inleg / 100)}`).join('') : '';
+  const streep = []; for (let v = laag; v <= hoog + stap / 2; v += stap) streep.push(v);
+  const eind = punten[punten.length - 1];
+  return h`<h2>${titel}</h2><div class="verloop" style="margin-bottom:0"><svg viewBox="0 -14 ${B} ${H + 22}" role="img" aria-label="${titel}, van ${dag(punten[0].datum, true)} tot ${dag(eind.datum, true)}">
+${streep.map((v) => h`<line x1="0" x2="${B}" y1="${Y(v)}" y2="${Y(v)}" stroke="${v ? '#e6eaeb' : '#9aa6a9'}"/><text x="0" y="${Number(Y(v)) - 4}">${v.toLocaleString('nl-NL', { maximumFractionDigits: stap < 1 ? 4 : stap % 1 ? 1 : 0 })}</text>`)}
+${trap ? h`<path d="${trap}" fill="none" stroke="#ef9f27" stroke-width="2" stroke-linejoin="round"/>` : ''}<path d="${lijn}" fill="none" stroke="#185fa5" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/><circle cx="${B}" cy="${Y(eind.waarde / 100)}" r="5" fill="#185fa5" stroke="#fff" stroke-width="2"/></svg></div>
+<div class="rij klein"><span>${dag(punten[0].datum, true)}</span><span>${dag(eind.datum, true)}</span></div>
+${trap ? h`<p class="legenda"><span><i class="lijn"></i>${namen[0]}</span><span><i class="lijn" style="border-color:#ef9f27"></i>${namen[1]}</span></p>` : ''}`;
+}
+
+function schermBeleggen() {
+  const p = R.portefeuille(data, vandaag()), plan = gepland(), klaar = plan.filter((m) => m.datum <= vandaag());
+  const kopregel = h`<div class="balk"><h1 style="font-size:22px">Beleggingen</h1></div>${onderdeel('beleggen')}`;
+  if (!data.mutaties.length) return [h`${kopregel}<div class="kaart"><b>Nog geen mutaties</b>Boek eerst een storting naar je platform. Daarna boek je je aankopen.<a class="knop hoofd" href="#/mutatie?soort=storting">Storting boeken</a></div>`, 'beleggen'];
+  const oudste = p.bezit.filter((x) => x.koers).map((x) => x.koers.datum).sort()[0], oud = oudste && (new Date(vandaag()) - new Date(oudste)) / 864e5 > 31;
+  const groepen = CATEGORIE.map((c) => [c, p.bezit.filter((x) => x.belegging.categorie === c).sort((a, b) => b.waarde - a.waarde)]).filter((g) => g[1].length);
+  const weg = p.alle.filter((x) => !x.aantal && data.mutaties.some((m) => m.belegging_id === x.belegging.id && !m.gepland));
+  const straks = plan.length ? R.portefeuille(data, vandaag(), true) : null;
+  return [h`${kopregel}
+<p class="sub" style="margin-top:16px">Totale waarde</p><p class="groot">${eur(p.totaal)}</p>
+<div class="drie cijfers"><div><span class="klein">Eigen inleg</span><b>${eur(p.inleg)}</b><span class="klein">min opnames</span></div><div><span class="klein">Resultaat</span><b class="${kleurVan(p.resultaat)}">${plusmin(p.resultaat)}</b><span class="klein">${procent(p.resultaat, p.inleg)}</span></div><div><span class="klein">Geldsaldo</span><b class="${p.saldo < 0 ? 'st-tekort' : ''}">${eur(p.saldo)}</b><span class="klein">niet belegd</span></div></div>
+${klaar.map((m) => h`<a class="kaart link aandacht" href="#/mutatie/${m.id}"><span><b>${SOORT[m.soort]}${m.belegging_id ? ' ' + effect(m.belegging_id) : ''} uitgevoerd?</b>Gepland op ${dag(m.datum)}. Telt mee na bevestiging.</span><span class="vet">Controleren</span></a>`)}
+${oud ? h`<a class="kaart link" href="#/koersen"><span><b>Koersen bijwerken</b>Oudste koers is van ${dag(oudste, true)}</span><span class="vet">Bijwerken</span></a>` : ''}
+${tijdgrafiek(R.belegverloop(data, vandaag()), 'Verloop', ['Totale waarde', 'Eigen inleg'])}
+${groepen.map(([c, r]) => { const som = r.reduce((t, x) => t + x.waarde, 0); return h`<h2 class="rij"><span>${c}</span>${groepen.length > 1 && p.belegd ? h`<span class="klein">${Math.round(som / p.belegd * 100)}% van je beleggingen</span>` : ''}</h2>${r.map((x) => h`<a class="potje" href="#/belegging/${x.belegging.id}"><span class="rij vet"><span>${x.belegging.naam}</span><span>${eur(x.waarde)}</span></span><span class="rij klein"><span>${fijn(x.aantal)} × ${x.koers ? eurKoers(x.koers.koers) : 'geen koers'}</span><b class="${kleurVan(x.resultaat)}">${plusmin(x.resultaat)}</b></span></a>`)}`; })}
+<h2>Geldsaldo per platform</h2>${data.platforms.map((x) => h`<a class="boeking" href="#/platform/${x.id}"><b>${x.naam}</b><span class="${p.geld.get(x.id) < 0 ? 'st-tekort' : ''}">${eur(p.geld.get(x.id))}</span></a>`)}
+${plan.length ? h`<h2>Gepland</h2>${plan.map(mutatieRegel)}<div class="kaart"><b>Met alles wat gepland is</b>Waarde ${eur(straks.totaal)}, eigen inleg ${eur(straks.inleg)}, resultaat ${plusmin(straks.resultaat)}, bij de huidige koersen.</div>` : ''}
+<h2>Opbouw van het resultaat</h2>${feit('Koersresultaat op je bezit', plusmin(p.koersresultaat), kleurVan(p.koersresultaat))}${feit('Resultaat uit verkopen', plusmin(p.gerealiseerd), kleurVan(p.gerealiseerd))}${feit('Dividend en rente', plusmin(p.inkomsten), kleurVan(p.inkomsten))}${feit('Losse kosten', plusmin(p.los), kleurVan(p.los))}${feit('Totaal', plusmin(p.resultaat), kleurVan(p.resultaat))}
+<p class="klein" style="margin-top:8px">Transactiekosten zijn verwerkt in het resultaat. In totaal betaalde je ${eur(p.kosten)} aan kosten en ingehouden div. belasting.</p>
+${weg.length ? h`<h2>Niet meer in bezit</h2>${weg.map((x) => h`<a class="boeking" href="#/belegging/${x.belegging.id}"><b>${x.belegging.naam}</b><span class="${kleurVan(x.gerealiseerd)}">${plusmin(x.gerealiseerd)}</span></a>`)}` : ''}`, 'beleggen'];
+}
+
+let mfilter = { platform: '', soort: '' };
+function schermMutaties() {
+  const f = mfilter, rij = data.mutaties.filter((m) => (!f.platform || m.platform_id === f.platform) && (!f.soort || m.soort === f.soort)).sort((a, b) => b.datum.localeCompare(a.datum) || String(b.created_at || '').localeCompare(String(a.created_at || '')));
+  const plan = rij.filter((m) => m.gepland), maanden = new Map();
+  for (const m of rij.filter((x) => R.teltMee(x, vandaag()))) { const k = m.datum.slice(0, 7); maanden.set(k, [...(maanden.get(k) || []), m]); }
+  const opt = (w, t, g) => h`<option value="${w}" ${w === g ? h`selected` : ''}>${t}</option>`;
+  return [h`<h1 style="font-size:22px">Mutaties</h1><div class="twee"><select data-mf="platform" aria-label="Filter op platform">${opt('', 'Alle platforms', f.platform)}${data.platforms.map((p) => opt(p.id, p.naam, f.platform))}</select><select data-mf="soort" aria-label="Filter op soort">${opt('', 'Alle soorten', f.soort)}${Object.entries(SOORT).map(([w, t]) => opt(w, t, f.soort))}</select></div>
+${plan.length ? h`<h2 style="font-size:15px;color:var(--grijs)">Gepland</h2>${[...plan].reverse().map(mutatieRegel)}` : ''}
+${[...maanden].map(([k, r]) => h`<h2 style="font-size:15px;color:var(--grijs)">${Maand(Number(k.slice(5)))} ${k.slice(0, 4)}</h2>${r.map(mutatieRegel)}`)}
+${plan.length || maanden.size ? '' : h`<p class="sub" style="margin-top:24px">Geen mutaties gevonden.</p>`}`, 'mutaties'];
+}
+
+function schermMutatie(q, id) {
+  const m = id && data.mutaties.find((x) => x.id === id);
+  if (id && !m) return [h`${kop('/mutaties')}<p style="margin-top:20px">Deze mutatie bestaat niet meer.</p>`];
+  const vorige = [...data.mutaties].sort((a, b) => a.datum.localeCompare(b.datum)).pop();
+  const w = m || { soort: SOORT[q.get('soort')] ? q.get('soort') : 'aankoop', belegging_id: q.get('belegging') || '', platform_id: q.get('platform') || [...data.mutaties].reverse().find((x) => x.belegging_id === q.get('belegging'))?.platform_id || vorige?.platform_id || '', datum: vandaag(), notitie: '' };
+  const bevestig_ = m?.gepland && m.datum <= vandaag(), terug = q?.get('belegging') ? `/belegging/${q.get('belegging')}` : m ? '/mutaties' : '/beleggen';
+  const bezit = R.portefeuille(data, vandaag(), !!m?.gepland);
+  const keus = (r, g) => [...r].sort((a, b) => a.naam.localeCompare(b.naam, 'nl')).map((x) => h`<option value="${x.id}" ${x.id === g ? h`selected` : ''}>${x.naam}</option>`);
+  return [h`${kopTitel(bevestig_ ? 'Mutatie bevestigen' : m ? 'Mutatie wijzigen' : 'Nieuwe mutatie', terug)}
+${bevestig_ ? h`<div class="kaart aandacht"><b>Gepland op ${dag(m.datum, true)}</b>Controleer de werkelijke datum en bedragen en sla op. Ging de mutatie niet door, verwijder haar dan.</div>` : ''}
+<form data-form="mutatie" data-id="${m ? m.id : ''}" data-terug="${terug}">
+<label class="veld">Soort<select name="soort">${Object.entries(SOORT).map(([k, t]) => h`<option value="${k}" ${k === w.soort ? h`selected` : ''}>${t}</option>`)}</select></label>
+<label class="veld" data-v="belegging"><span data-beleglabel>Belegging</span><select name="belegging"><option value="">Kies een belegging</option>${keus(data.beleggingen, w.belegging_id)}<option value="nieuw">Nieuwe belegging toevoegen</option></select></label>
+<div class="kaart" data-v="nieuwbel" style="margin-top:12px"><label class="veld" style="margin-top:0">Naam van de belegging<input name="belnaam" maxlength="100" autocomplete="off"></label><label class="veld">Categorie<select name="categorie">${CATEGORIE.map((c) => h`<option>${c}</option>`)}</select></label></div>
+<label class="veld">Platform<select name="platform"><option value="">Kies een platform</option>${keus(data.platforms, w.platform_id)}<option value="nieuw">Nieuw platform toevoegen</option></select></label>
+<div class="kaart" data-v="nieuwplat" style="margin-top:12px"><label class="veld" style="margin-top:0">Naam van het platform<input name="platnaam" maxlength="60" autocomplete="off"></label></div>
+<div class="twee" data-v="stuks"><label class="veld">Aantal<input name="aantal" inputmode="decimal" autocomplete="off" placeholder="0" value="${veldfijn(w.aantal)}"></label><label class="veld">Koers per stuk (€)<input name="koers" inputmode="decimal" autocomplete="off" placeholder="0" value="${veldfijn(w.koers)}"></label></div>
+<div class="twee" style="align-items:end"><label class="veld" data-v="bedrag"><span data-bedraglabel>Bedrag (€)</span><input name="bedrag" inputmode="decimal" autocomplete="off" placeholder="0" value="${w.bedrag ? veldgetal(R.cent(w.bedrag)) : ''}"></label><label class="veld" data-v="kosten"><span data-kostenlabel>Transactiekosten (€)</span><input name="kosten" inputmode="decimal" autocomplete="off" placeholder="0" value="${w.kosten ? veldgetal(R.cent(w.kosten)) : ''}"></label><label class="veld">Datum<input type="date" name="datum" required min="2000-01-01" value="${w.datum}"></label></div>
+<label class="veld">Notitie<input name="notitie" maxlength="200" placeholder="Optioneel" value="${w.notitie || ''}"></label>
+<div class="kaart" data-uitleg aria-live="polite"></div><div class="duw"></div><p class="fout" role="alert"></p>
+<button class="hoofd">${bevestig_ ? 'Bevestigen' : 'Opslaan'}</button>${m ? h`<button type="button" class="gevaar" data-actie="wismutatie" data-id="${m.id}">Mutatie verwijderen</button>` : ''}</form>`, null, () => {
+    const f = $('form'), toon = (k, aan) => { $(`[data-v="${k}"]`).style.display = aan ? '' : 'none'; };
+    const ververs = () => {
+      const s = f.soort.value, st = metStuks(s), geldt = st || s === 'dividend';
+      toon('belegging', geldt); toon('nieuwbel', geldt && f.belegging.value === 'nieuw'); toon('nieuwplat', f.platform.value === 'nieuw');
+      toon('stuks', st); toon('bedrag', !st); toon('kosten', geldt);
+      $('[data-beleglabel]').textContent = s === 'dividend' ? 'Belegging (leeg bij rente)' : 'Belegging';
+      $('[data-bedraglabel]').textContent = s === 'dividend' ? 'Bruto bedrag (€)' : 'Bedrag (€)';
+      $('[data-kostenlabel]').textContent = s === 'dividend' ? 'Ingehouden div. belasting (€)' : 'Transactiekosten (€)';
+      const r = [], n = leesFijn(f.aantal.value), k = leesFijn(f.koers.value), c = lees(f.kosten.value), b = lees(f.bedrag.value);
+      if ((st && (n === null || k === null)) || (geldt && c === null) || (!st && b === null)) r.push('Vul geldige getallen in, bijvoorbeeld 12,50.');
+      else {
+        const g = R.geldmutatie({ soort: s, aantal: n, koers: k, kosten: geldt ? c / 100 : 0, bedrag: b / 100 });
+        if (st && n && k) r.push(`${fijn(n)} × ${eurKoers(k)}${c ? ` ${s === 'aankoop' ? 'plus' : 'min'} ${eur(c)} kosten` : ''} is ${eur(Math.abs(g))}.`);
+        const saldo = bezit.geld.get(f.platform.value);
+        if (saldo !== undefined && !m && g) r.push(`Geldsaldo bij ${platform(f.platform.value)}: van ${eur(saldo)} naar ${eur(saldo + g)}.`);
+        const h_ = bezit.alle.find((x) => x.belegging.id === f.belegging.value);
+        if (s === 'verkoop' && h_ && !m) r.push(`In bezit: ${fijn(h_.aantal)}.`);
+        if (f.datum.value > vandaag()) r.push('De datum ligt in de toekomst. De mutatie wordt gepland en telt pas mee als je haar op of na die datum bevestigt.');
+      }
+      const u = $('[data-uitleg]'); u.textContent = r.join(' '); u.style.display = r.length ? '' : 'none';
+    };
+    f.addEventListener('input', ververs); f.addEventListener('change', ververs); ververs();
+  }];
+}
+
+let koersdag = '';
+function schermKoersen() {
+  const d = koersdag && koersdag <= vandaag() ? koersdag : vandaag(), p = R.portefeuille(data, vandaag());
+  const rij = (p.bezit.length ? p.bezit : p.alle).slice().sort((a, b) => a.belegging.naam.localeCompare(b.belegging.naam, 'nl'));
+  if (!rij.length) return [h`<h1 style="font-size:22px">Koersen</h1><p class="sub" style="margin-top:12px">Boek eerst een aankoop. Daarna werk je hier de koersen bij.</p>`, 'koersen'];
+  return [h`<h1 style="font-size:22px">Koersen</h1><form data-form="koersen"><label class="veld">Koersen van<input type="date" name="datum" data-koersdag required max="${vandaag()}" value="${d}"></label>
+<div style="margin-top:12px">${rij.map((x) => { const nu = data.koersen.find((k) => k.belegging_id === x.belegging.id && k.datum === d), l = R.koersOp(data, x.belegging.id, d); return h`<label class="regel"><span>${x.belegging.naam}<span class="klein">${l ? `${eurKoers(l.koers)} op ${dag(l.datum, true)}` : 'Nog geen koers'}</span></span><input name="${x.belegging.id}" data-koers inputmode="decimal" autocomplete="off" placeholder="Koers" aria-label="Koers van ${x.belegging.naam}" value="${nu ? veldfijn(nu.koers) : ''}"></label>`; })}</div>
+<p class="sub" style="margin-top:12px">Koers in euro's per stuk, bij crypto per hele munt. Een leeg veld verandert niets.</p><p class="fout" role="alert"></p><button class="hoofd">Opslaan</button></form>`, 'koersen'];
+}
+
+// Eén eerder ingevoerde koers wijzigen of verwijderen, vanaf de pagina van de belegging.
+function schermKoers(id, d) {
+  const k = data.koersen.find((x) => x.belegging_id === id && x.datum === d), terug = `/belegging/${id}`;
+  if (!k) return [h`${kop(terug)}<p style="margin-top:20px">Deze koers bestaat niet meer.</p>`];
+  return [h`${kopTitel('Koers wijzigen', terug)}<p class="sub">${effect(id)}, ${dag(d, true)}</p>
+<form data-form="koers" data-id="${id}" data-datum="${d}"><label class="veld">Koers per stuk (€)<input name="koers" inputmode="decimal" autocomplete="off" value="${veldfijn(k.koers)}"></label><div class="duw"></div><p class="fout" role="alert"></p><button class="hoofd">Opslaan</button><button type="button" class="gevaar" data-actie="wiskoers" data-id="${id}" data-datum="${d}">Koers verwijderen</button></form>`];
+}
+
+function schermBelegging(id) {
+  const x = R.portefeuille(data, vandaag()).alle.find((p) => p.belegging.id === id);
+  if (!x) return [h`${kop('/beleggen')}<p style="margin-top:20px">Deze belegging bestaat niet meer.</p>`];
+  const ms = data.mutaties.filter((m) => m.belegging_id === id).sort((a, b) => b.datum.localeCompare(a.datum));
+  const kl = data.koersen.filter((k) => k.belegging_id === id && k.datum <= vandaag()).sort((a, b) => b.datum.localeCompare(a.datum));
+  const koersregel = (k) => h`<a class="boeking" href="#/belegging/${id}/koers/${k.datum}"><span>${dag(k.datum, true)}</span><span>${eurKoers(k.koers)}</span></a>`;
+  const dagen = [...new Set([...data.koersen.filter((k) => k.belegging_id === id), ...ms.filter((m) => Number(m.koers) && !m.gepland)].map((k) => k.datum))].filter((d) => d <= vandaag()).sort();
+  return [h`${kop('/beleggen', 'Terug', h`<a class="tekst" href="#/belegging/${id}/bewerken">Bewerken</a>`)}
+<h1 style="margin-top:12px">${x.belegging.naam}</h1><p class="sub">${x.belegging.categorie}</p><p class="groot" style="margin-top:16px">${eur(x.waarde)}</p>
+${x.aantal ? h`<p class="${kleurVan(x.resultaat)} vet" style="margin-top:4px">${plusmin(x.resultaat)}${x.kostprijs ? ` (${procent(x.resultaat, x.kostprijs)})` : ''}</p>` : h`<p class="sub">Niet in bezit</p>`}
+<div class="${x.aantal ? 'drie' : 'twee'}" style="margin-top:20px"><a class="knop" href="#/mutatie?soort=aankoop&belegging=${id}">Aankoop</a>${x.aantal ? h`<a class="knop" href="#/mutatie?soort=verkoop&belegging=${id}">Verkoop</a>` : ''}<a class="knop" href="#/mutatie?soort=dividend&belegging=${id}">Dividend</a></div>
+<h2>Bezit</h2>${feit('Aantal', fijn(x.aantal))}${x.koers ? feit(`Koers op ${dag(x.koers.datum, true)}`, eurKoers(x.koers.koers)) : ''}${x.aantal ? h`${feit('Gemiddelde aankoopprijs, met kosten', eurKoers(x.kostprijs / 100 / x.aantal))}${feit('Betaald voor je bezit', eur(x.kostprijs))}` : ''}${x.gerealiseerd ? feit('Resultaat uit verkopen', plusmin(x.gerealiseerd), kleurVan(x.gerealiseerd)) : ''}${x.inkomsten ? feit('Ontvangen dividend', plusmin(x.inkomsten), kleurVan(x.inkomsten)) : ''}
+${tijdgrafiek(dagen.map((d) => ({ datum: d, waarde: R.koersOp(data, id, d).koers * 100 })), 'Koersverloop', ['Koers'])}
+${kl.length ? h`<h2>Ingevoerde koersen</h2><p class="sub">Tik op een koers om hem te wijzigen of te verwijderen.</p>${kl.slice(0, 6).map(koersregel)}${kl.length > 6 ? h`<details><summary>Oudere koersen (${kl.length - 6})</summary>${kl.slice(6).map(koersregel)}</details>` : ''}` : ''}
+<h2>Mutaties</h2>${ms.length ? ms.map(mutatieRegel) : h`<p class="sub">Nog geen mutaties.</p>`}`];
+}
+
+function schermNaam(tabel, id) {
+  const bel = tabel === 'beleggingen', x = data[tabel].find((r) => r.id === id), terug = bel ? `/belegging/${id}` : '/beleggen';
+  if (!x) return [h`${kop('/beleggen')}<p style="margin-top:20px">Dit onderdeel bestaat niet meer.</p>`];
+  const ms = data.mutaties.filter((m) => m[bel ? 'belegging_id' : 'platform_id'] === id).sort((a, b) => b.datum.localeCompare(a.datum));
+  const saldo = bel ? 0 : R.portefeuille(data, vandaag()).geld.get(id);
+  return [h`${kop(terug)}<h1 style="margin-top:12px">${x.naam}</h1>${bel ? '' : h`<p class="sub">Geldsaldo</p><p class="groot">${eur(saldo)}</p><div class="twee" style="margin-top:20px"><a class="knop" href="#/mutatie?soort=storting&platform=${id}">Storting</a><a class="knop" href="#/mutatie?soort=opname&platform=${id}">Opname</a></div>`}
+<form data-form="naam" data-tabel="${tabel}" data-id="${id}" style="flex-grow:0"><label class="veld">Naam<input name="naam" required maxlength="100" autocomplete="off" value="${x.naam}"></label>${bel ? h`<label class="veld">Categorie<select name="categorie">${CATEGORIE.map((c) => h`<option ${c === x.categorie ? h`selected` : ''}>${c}</option>`)}</select></label>` : ''}<p class="fout" role="alert"></p><button class="${bel ? 'hoofd' : 'breed'}">Naam opslaan</button></form>
+${ms.length ? '' : h`<button class="gevaar" data-actie="wisnaam" data-tabel="${tabel}" data-id="${id}">${bel ? 'Belegging' : 'Platform'} verwijderen</button>`}${bel ? '' : h`<h2>Mutaties</h2>${ms.map(mutatieRegel)}`}`];
+}
+
+// Eén naam per belegging of platform, ook als hoofdletters of leestekens verschillen.
+function eisNaam(tabel, tekst, id) {
+  const n = tekst.trim(), bel = tabel === 'beleggingen';
+  if (!n) throw new Error(`Geef ${bel ? 'de belegging' : 'het platform'} een naam.`);
+  const al = data[tabel].find((x) => x.id !== id && (R.kaleNaam(x.naam) || x.naam) === (R.kaleNaam(n) || n));
+  if (al) throw new Error(`${al.naam} staat al in de lijst. Kies ${bel ? 'die belegging' : 'dat platform'}.`);
+  return n;
+}
+function naCheck(nieuwe, m) {
+  const na = { ...data, mutaties: nieuwe }, plan = !!m?.gepland, c = R.controle(na, plan);
+  if (c.teVeel) throw new Error(`Dit kan niet: op ${dag(c.teVeel.datum, true)} verkoop je dan meer ${effect(c.teVeel.belegging_id)} dan je hebt.`);
+  const voor = R.controle(data, plan).diep;
+  for (const [p, s] of c.diep) if (s < 0 && s < (voor.get(p) || 0)) return `Het geldsaldo bij ${platform(p)} komt hiermee op ${eur(s)}. Mogelijk ontbreekt er een storting. Toch opslaan?`;
+  return '';
+}
+const belegformulieren = {
+  async mutatie(f) {
+    const oud = data.mutaties.find((x) => x.id === f.dataset.id), soort = f.soort.value, st = metStuks(soort), geldt = st || soort === 'dividend';
+    const b = geldt ? f.belegging.value : '', p = f.platform.value;
+    if (st && !b) throw new Error('Kies een belegging.');
+    if (!p) throw new Error('Kies een platform.');
+    const nb = b === 'nieuw' ? { id: nieuwId(), naam: eisNaam('beleggingen', f.belnaam.value), categorie: f.categorie.value } : null;
+    const np = p === 'nieuw' ? { id: nieuwId(), naam: eisNaam('platforms', f.platnaam.value) } : null;
+    const m = { id: oud?.id || nieuwId(), created_at: oud?.created_at || new Date().toISOString(), datum: f.datum.value, soort, platform_id: np ? np.id : p, belegging_id: nb ? nb.id : b || null,
+      aantal: st ? eisFijn(f.aantal.value, 'Aantal', '5 of 0,002') : null, koers: st ? eisFijn(f.koers.value, 'Koers', '98,50') : null,
+      kosten: geldt ? eis(f.kosten.value, soort === 'dividend' ? 'Ingehouden div. belasting' : 'Transactiekosten') / 100 : 0, bedrag: st ? null : eis(f.bedrag.value, 'Bedrag') / 100, notitie: f.notitie.value.trim(), gepland: f.datum.value > vandaag() };
+    if (!st && !m.bedrag) throw new Error('Vul een bedrag in.');
+    if (soort === 'verkoop' && nb) throw new Error('Een nieuwe belegging kun je nog niet verkopen.');
+    const vraag = naCheck([...data.mutaties.filter((x) => x.id !== m.id), m], m);
+    if (vraag && !np && !confirm(vraag)) return false;
+    if (nb) await db.bewaar('beleggingen', [nb]);
+    if (np) await db.bewaar('platforms', [np]);
+    await db.bewaar('mutaties', [m]);
+  },
+  async koersen(f) {
+    const d = f.datum.value, uit = [], weg = [];
+    if (d > vandaag()) throw new Error('De datum van een koers kan niet in de toekomst liggen.');
+    for (const i of $$('[data-koers]', f)) {
+      const al = data.koersen.some((k) => k.belegging_id === i.name && k.datum === d);
+      if (i.value.trim()) uit.push({ belegging_id: i.name, datum: d, koers: eisFijn(i.value, effect(i.name), '98,50') });
+      else if (al) weg.push(i.name);
+    }
+    if (!uit.length && !weg.length) throw new Error('Vul minstens één koers in.');
+    if (uit.length) await db.bewaar('koersen', uit);
+    for (const id of weg) await db.wis('koersen', { belegging_id: id, datum: d });
+    koersdag = '';
+  },
+  async koers(f) { await db.bewaar('koersen', [{ belegging_id: f.dataset.id, datum: f.dataset.datum, koers: eisFijn(f.koers.value, 'Koers', '98,50') }]); },
+  async naam(f) {
+    const { tabel, id } = f.dataset, oud = data[tabel].find((x) => x.id === id);
+    await db.bewaar(tabel, [{ ...oud, naam: eisNaam(tabel, f.naam.value, id), ...(f.categorie ? { categorie: f.categorie.value } : {}) }]);
+  }
+};
+const belegacties = {
+  wiskoers(k) { const { id, datum } = k.dataset; if (confirm('Deze koers verwijderen? Dit kan niet ongedaan worden gemaakt.')) doe(() => db.wis('koersen', { belegging_id: id, datum }), 'Koers verwijderd', `/belegging/${id}`); },
+  wismutatie(k) {
+    const m = data.mutaties.find((x) => x.id === k.dataset.id);
+    let vraag; try { vraag = naCheck(data.mutaties.filter((x) => x.id !== m.id), m); } catch (e) { $('.fout').textContent = e.message; return; }
+    if (confirm(vraag ? vraag.replace('Mogelijk ontbreekt er een storting. Toch opslaan?', 'Toch verwijderen?') : 'Deze mutatie verwijderen? Dit kan niet ongedaan worden gemaakt.')) doe(() => db.wis('mutaties', { id: m.id }), 'Mutatie verwijderd', '/mutaties');
+  },
+  wisnaam(k) { const { tabel, id } = k.dataset; if (confirm('Verwijderen? Dit kan niet ongedaan worden gemaakt.')) doe(async () => { if (tabel === 'beleggingen') for (const x of data.koersen.filter((r) => r.belegging_id === id)) await db.wis('koersen', { belegging_id: id, datum: x.datum }); await db.wis(tabel, { id }); }, 'Verwijderd', '/beleggen'); }
+};
+
 // ---------- tekenen ----------
 function kies() {
   if (!db) return schermNietIngesteld();
@@ -669,19 +908,26 @@ function kies() {
   if (d[0] === 'instellingen') return schermInstellingen();
   if (d[0] === 'archief') return schermArchief();
   if (d[0] === 'jaaroverzicht') return schermJaaroverzicht();
+  if (d[0] === 'beleggen') return schermBeleggen();
+  if (d[0] === 'mutaties') return schermMutaties();
+  if (d[0] === 'mutatie') return schermMutatie(q, d[1]);
+  if (d[0] === 'koersen') return schermKoersen();
+  if (d[0] === 'belegging') return d[2] === 'bewerken' ? schermNaam('beleggingen', d[1]) : d[2] === 'koers' ? schermKoers(d[1], d[3]) : schermBelegging(d[1]);
+  if (d[0] === 'platform') return schermNaam('platforms', d[1]);
   if (d[0] === 'nieuwjaar') return schermNieuwJaar();
   return schermOverzicht();
 }
 function teken() {
   const [inhoud, tab, na] = kies();
   app.className = tab ? 'metnav' : '';
-  app.innerHTML = (db?.demo ? '<div class="oefen">Oefenversie: niets wordt bewaard</div>' : '') + inhoud + (tab ? nav(tab) : '');
+  app.innerHTML = (db?.demo ? '<div class="oefen">Oefenversie: niets wordt bewaard</div>' : '') + inhoud + (tab ? (['beleggen', 'mutaties', 'koersen'].includes(tab) ? belegnav : nav)(tab) : '');
   na?.();
 }
 window.addEventListener('hashchange', () => { teken(); window.scrollTo(0, 0); });
 
 // ---------- acties ----------
 const formulieren = {
+  ...belegformulieren,
   async login(f) { await db.login(f.email.value.trim(), f.ww.value); navigator.storage?.persist?.(); },
   async leegbegin(f) { const j = Number(f.jaar.value); if (!(j >= 2000 && j <= 2100)) throw new Error('Vul een geldig jaar in.'); await db.rpc('start_jaar', { p_jaar: j, p_potjes: [] }); },
   async boeking(f) {
@@ -757,15 +1003,16 @@ const formulieren = {
     await db.rpc('start_jaar', { p_jaar: l + 1, p_potjes: rijen });
   }
 };
-const KLAAR = { verwacht: 'Verwachting opgeslagen', extraplan: 'Plan opgeslagen', extraboek: 'Extra geboekt', boeking: 'Boeking opgeslagen', inleg: 'Inleg bewaard', potje: 'Potje opgeslagen', leeg: 'Potje is leeg', nieuwjaar: 'Nieuw jaar gestart' };
+const KLAAR = { mutatie: 'Mutatie opgeslagen', koersen: 'Koersen opgeslagen', koers: 'Koers opgeslagen', naam: 'Naam opgeslagen', verwacht: 'Verwachting opgeslagen', extraplan: 'Plan opgeslagen', extraboek: 'Extra geboekt', boeking: 'Boeking opgeslagen', inleg: 'Inleg bewaard', potje: 'Potje opgeslagen', leeg: 'Potje is leeg', nieuwjaar: 'Nieuw jaar gestart' };
 document.addEventListener('submit', (e) => {
   e.preventDefault();
   const f = e.target, n = f.dataset.form;
-  const naar = { extraplan: '/extras', extraboek: '/extras', boeking: f.dataset.terug, inleg: f.dataset.geboekt ? '/boekingen' : '/', potje: f.dataset.id ? `/potje/${f.dataset.id}` : '/', verwacht: `/potje/${f.dataset.id}`, leeg: undefined, nieuwjaar: '/', login: '/', leegbegin: '/' }[n];
+  const naar = { mutatie: f.dataset.terug, koersen: '/beleggen', koers: `/belegging/${f.dataset.id}`, naam: f.dataset.tabel === 'beleggingen' ? `/belegging/${f.dataset.id}` : '/beleggen', extraplan: '/extras', extraboek: '/extras', boeking: f.dataset.terug, inleg: f.dataset.geboekt ? '/boekingen' : '/', potje: f.dataset.id ? `/potje/${f.dataset.id}` : '/', verwacht: `/potje/${f.dataset.id}`, leeg: undefined, nieuwjaar: '/', login: '/', leegbegin: '/' }[n];
   doe(() => formulieren[n](f), KLAAR[n], naar);
 });
 
 const acties = {
+  ...belegacties,
   meldaan() { meld(M.aan, 'Meldingen staan aan'); },
   melduit() { meld(M.uit, 'Meldingen staan uit'); },
   meldtest() { meld(M.test, 'Testmelding verstuurd'); },
@@ -809,7 +1056,7 @@ const acties = {
   },
   kopie() {
     const schoon = (r) => r.map(({ user_id, ...x }) => x), { user_id, ...inst } = data.instellingen;
-    const o = { app: 'spaarpotjes', versie: 1, gemaakt: new Date().toISOString(), instellingen: inst, ...Object.fromEntries(['jaren', 'potjes', 'potje_jaar', 'boekingen', 'inleg_plan', 'extras', 'ontvangsten'].map((t) => [t, schoon(data[t])])) };
+    const o = { app: 'spaarpotjes', versie: 1, gemaakt: new Date().toISOString(), instellingen: inst, ...Object.fromEntries(['jaren', 'potjes', 'potje_jaar', 'boekingen', 'inleg_plan', 'extras', 'ontvangsten', 'platforms', 'beleggingen', 'mutaties', 'koersen'].map((t) => [t, schoon(data[t])])) };
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(o, null, 1)], { type: 'application/json' })); a.download = `spaarpotjes-${vandaag()}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
   },
   terugzetten() { $('[data-bestand]').click(); }
@@ -822,6 +1069,8 @@ document.addEventListener('click', (e) => {
 });
 document.addEventListener('change', async (e) => {
   const t = e.target;
+  if (t.dataset.mf) { mfilter[t.dataset.mf] = t.value; teken(); }
+  if ('koersdag' in t.dataset && t.value) { koersdag = t.value; teken(); }
   if (t.dataset.bf) { bfilter[t.dataset.bf] = t.value; teken(); }
   if (t.dataset.inst === 'jaar') doe(() => db.bewaar('instellingen', [{ stortdag: data.instellingen.stortdag, jaar_in_beeld: Number(t.value) }]), `${t.value} wordt getoond`);
   if (t.dataset.inst === 'dag') {

@@ -2,9 +2,23 @@
 
 Persoonlijke app om spaarpotjes te beheren op telefoon en computer. De app draait op GitHub Pages en bewaart de gegevens in Supabase, afgeschermd per account. In deze repository staat alleen de code, geen persoonlijke gegevens.
 
-**Huidige versie:** v0.9
+**Huidige versie:** v1.01
 
 ## Versies
+
+### v1.01 (29 december 2026)
+
+- Nieuw onderdeel Beleggingen naast Potjes: totale waarde, eigen inleg, resultaat en geldsaldo per platform.
+- Stortingen, opnames, aankopen, verkopen, dividend en kosten boeken in één scherm. Een nieuwe belegging of een nieuw platform voeg je daar meteen toe.
+- Mutaties met een datum in de toekomst staan apart als gepland en tellen pas mee na bevestiging.
+- Koersen bijwerken in één scherm, en per belegging te wijzigen of te verwijderen.
+- De reservekopie bevat ook de beleggingen.
+- Database: `database-v1.01.sql` uitvoeren in Supabase.
+
+### v1.0 (29 december 2026)
+
+- Zelfde app als v0.9, met een nieuw versienummer. Dit is het vaste punt om naar terug te kunnen.
+- Geen wijziging in de database.
 
 ### v0.9 (28 december 2026)
 
