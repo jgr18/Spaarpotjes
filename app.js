@@ -3,7 +3,7 @@ import { ingesteld, echteDb, oefenDb } from './db.js';
 import * as M from './melding.js';
 import * as K from './koersbron.js';
 
-const VERSIE = 'v1.04';
+const VERSIE = 'v1.05';
 const $ = (s, el = document) => el.querySelector(s), $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const app = $('#app');
 let db, data, bezig = false, filter = 'alle', bfilter = { potje: '', soort: '' }, geladenOp = 0;
@@ -672,6 +672,10 @@ function leesFijn(t) {
 }
 const eisFijn = (t, wat, vb) => { const n = leesFijn(t); if (!n) throw new Error(`${wat}: vul een geldig getal in, bijvoorbeeld ${vb}.`); return n; };
 const fijn = (n, min = 0) => Number(n).toLocaleString('nl-NL', { minimumFractionDigits: min, maximumFractionDigits: 8, useGrouping: 'always' });
+// Bedragen en koersen bij beleggingen staan er altijd met minstens twee decimalen.
+const euro = (c) => (c < 0 ? '− ' : '') + '€\u00a0' + (Math.abs(c) / 100).toLocaleString('nl-NL', { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: 'always' });
+const veldgeld = (c) => (c / 100).toLocaleString('nl-NL', { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: false });
+const veldkoers = (n) => Number(n) ? Number(n).toLocaleString('nl-NL', { minimumFractionDigits: 2, maximumFractionDigits: 18, useGrouping: 'always' }) : '';
 const veldfijn = (n) => Number(n) ? Number(n).toLocaleString('nl-NL', { maximumFractionDigits: 18, useGrouping: 'always' }) : '';
 // Onder een euro tellen de eerste zes cijfers, zodat ook 0,000002404 goed te lezen is.
 const eurKoers = (n) => '€\u00a0' + (Number(n) >= 1 || !Number(n) ? fijn(Math.round(n * 100) / 100, 2) : Number(n).toLocaleString('nl-NL', { maximumSignificantDigits: 6 }).replace(/^0,(\d)$/, '0,$10'));
@@ -690,7 +694,7 @@ function duizendtallen(i, geplakt) {
   i.setSelectionRange(p, p);
 }
 document.addEventListener('input', (e) => { if ('fijn' in e.target.dataset) duizendtallen(e.target, /^insertFrom(Paste|Drop|Yank)|^insertReplacement/.test(e.inputType || '') || !e.inputType || (e.inputType === 'insertText' && e.data?.length > 1)); }, true);
-const plusmin = (c) => (c > 0 ? '+ ' : '') + eur(c);
+const plusmin = (c) => (c > 0 ? '+ ' : '') + euro(c);
 const kleurVan = (c) => c < 0 ? 'st-tekort' : c > 0 ? 'st-koers' : '';
 const procent = (deel, geheel) => geheel > 0 ? `${deel > 0 ? '+ ' : deel < 0 ? '− ' : ''}${(Math.abs(deel) / geheel * 100).toLocaleString('nl-NL', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%` : '';
 const effect = (id) => data.beleggingen.find((b) => b.id === id)?.naam || 'onbekend';
@@ -699,7 +703,7 @@ const gepland = () => data.mutaties.filter((m) => m.gepland).sort((a, b) => a.da
 
 function mutatieRegel(m) {
   const g = R.geldmutatie(m), klaar = m.gepland && m.datum <= vandaag();
-  const sub = [dag(m.datum, true), platform(m.platform_id), metStuks(m.soort) && `${fijn(m.aantal)}\u00a0×\u00a0${eurKoers(m.koers)}`, R.cent(m.kosten) > 0 && `${eur(R.cent(m.kosten))} ${m.soort === 'dividend' ? 'ingehouden div. belasting' : 'kosten'}`, m.notitie].filter(Boolean).join(', ');
+  const sub = [dag(m.datum, true), platform(m.platform_id), metStuks(m.soort) && `${fijn(m.aantal)}\u00a0×\u00a0${eurKoers(m.koers)}`, R.cent(m.kosten) > 0 && `${euro(R.cent(m.kosten))} ${m.soort === 'dividend' ? 'ingehouden div. belasting' : 'kosten'}`, m.notitie].filter(Boolean).join(', ');
   return h`<a class="boeking" href="#/mutatie/${m.id}"><span><b>${SOORT[m.soort]}${m.belegging_id ? ' ' + effect(m.belegging_id) : ''}</b><span class="klein">${sub}</span>${m.gepland ? h`<b class="klein st-aandacht">${klaar ? 'Nog te bevestigen' : 'Gepland'}</b>` : ''}</span><span class="${m.gepland ? 'dof' : ''}">${plusmin(g)}</span></a>`;
 }
 
@@ -745,17 +749,17 @@ function schermBeleggen() {
   const straks = plan.length ? R.portefeuille(deel, vandaag(), true) : null;
   return [h`${kopregel}
 ${kiezer}
-<p class="sub" style="margin-top:16px">${cat ? `Waarde ${cat.toLowerCase()}` : plek_ ? `Waarde bij ${platform(plek_)}` : 'Totale waarde'}</p><p class="groot">${eur(cat ? p.belegd : p.totaal)}</p>
-<div class="drie cijfers"><div><span class="klein">${cat ? 'Betaald' : 'Eigen inleg'}</span><b>${eur(cat ? p.kostprijs : p.inleg)}</b><span class="klein">${cat ? 'voor je bezit' : 'min opnames'}</span></div><div><span class="klein">Resultaat</span><b class="${kleurVan(res)}">${plusmin(res)}</b><span class="klein">${procent(res, cat ? p.gekocht : p.inleg)}</span></div>${cat ? h`<div><span class="klein">Waarvan</span><b class="${kleurVan(opbrengst)}">${plusmin(opbrengst)}</b><span class="klein">verkoop, dividend</span></div>` : h`<div><span class="klein">Geldsaldo</span><b class="${p.saldo < 0 ? 'st-tekort' : ''}">${eur(p.saldo)}</b><span class="klein">niet belegd</span></div>`}</div>
+<p class="sub" style="margin-top:16px">${cat ? `Waarde ${cat.toLowerCase()}` : plek_ ? `Waarde bij ${platform(plek_)}` : 'Totale waarde'}</p><p class="groot">${euro(cat ? p.belegd : p.totaal)}</p>
+<div class="drie cijfers"><div><span class="klein">${cat ? 'Betaald' : 'Eigen inleg'}</span><b>${euro(cat ? p.kostprijs : p.inleg)}</b><span class="klein">${cat ? 'voor je bezit' : 'min opnames'}</span></div><div><span class="klein">Resultaat</span><b class="${kleurVan(res)}">${plusmin(res)}</b><span class="klein">${procent(res, cat ? p.gekocht : p.inleg)}</span></div>${cat ? h`<div><span class="klein">Waarvan</span><b class="${kleurVan(opbrengst)}">${plusmin(opbrengst)}</b><span class="klein">verkoop, dividend</span></div>` : h`<div><span class="klein">Geldsaldo</span><b class="${p.saldo < 0 ? 'st-tekort' : ''}">${euro(p.saldo)}</b><span class="klein">niet belegd</span></div>`}</div>
 ${elders.length ? h`<p class="sub">Van ${elders.map((x) => x.belegging.naam).join(', ')} is hier meer verkocht dan gekocht. Daardoor klopt het resultaat van dit platform niet.</p>` : ''}
 ${klaar.map((m) => h`<a class="kaart link aandacht" href="#/mutatie/${m.id}"><span><b>${SOORT[m.soort]}${m.belegging_id ? ' ' + effect(m.belegging_id) : ''} uitgevoerd?</b>Gepland op ${dag(m.datum)}. Telt mee na bevestiging.</span><span class="vet">Controleren</span></a>`)}
 ${oud ? h`<a class="kaart link" href="#/koersen"><span><b>Koersen bijwerken</b>Oudste koers is van ${dag(oudste, true)}</span><span class="vet">Bijwerken</span></a>` : ''}
 ${tijdgrafiek(R.belegverloop(deel, vandaag(), !!cat), 'Verloop', cat ? ['Waarde', 'Betaald voor je bezit'] : [plek_ ? 'Waarde' : 'Totale waarde', 'Eigen inleg'])}
-${groepen.map(([c, r]) => { const som = r.reduce((t, x) => t + x.waarde, 0); return h`<h2 class="rij"><span>${c}</span>${groepen.length > 1 && p.belegd ? h`<span class="klein">${Math.round(som / p.belegd * 100)}% van je beleggingen</span>` : ''}</h2>${r.map((x) => h`<a class="potje" href="#/belegging/${x.belegging.id}"><span class="rij vet"><span>${x.belegging.naam}</span><span>${eur(x.waarde)}</span></span><span class="rij klein"><span>${fijn(x.aantal)} × ${x.koers ? eurKoers(x.koers.koers) : 'geen koers'}</span><b class="${kleurVan(x.resultaat)}">${plusmin(x.resultaat)}</b></span></a>`)}`; })}
-${cat ? '' : h`<h2>${plek_ ? 'Geldsaldo' : 'Geldsaldo per platform'}</h2>${deel.platforms.map((x) => h`<a class="boeking" href="#/platform/${x.id}"><b>${x.naam}</b><span class="${p.geld.get(x.id) < 0 ? 'st-tekort' : ''}">${eur(p.geld.get(x.id))}</span></a>`)}`}
-${plan.length ? h`<h2>Gepland</h2>${plan.map(mutatieRegel)}<div class="kaart"><b>Met alles wat gepland is</b>Waarde ${eur(cat ? straks.belegd : straks.totaal)}, ${cat ? 'betaald' : 'eigen inleg'} ${eur(cat ? straks.kostprijs : straks.inleg)}, resultaat ${plusmin(uitslag(straks))}, bij de huidige koersen.</div>` : ''}
+${groepen.map(([c, r]) => { const som = r.reduce((t, x) => t + x.waarde, 0); return h`<h2 class="rij"><span>${c}</span>${groepen.length > 1 && p.belegd ? h`<span class="klein">${Math.round(som / p.belegd * 100)}% van je beleggingen</span>` : ''}</h2>${r.map((x) => h`<a class="potje" href="#/belegging/${x.belegging.id}"><span class="rij vet"><span>${x.belegging.naam}</span><span>${euro(x.waarde)}</span></span><span class="rij klein"><span>${fijn(x.aantal)} × ${x.koers ? eurKoers(x.koers.koers) : 'geen koers'}</span><b class="${kleurVan(x.resultaat)}">${plusmin(x.resultaat)}</b></span></a>`)}`; })}
+${cat ? '' : h`<h2>${plek_ ? 'Geldsaldo' : 'Geldsaldo per platform'}</h2>${deel.platforms.map((x) => h`<a class="boeking" href="#/platform/${x.id}"><b>${x.naam}</b><span class="${p.geld.get(x.id) < 0 ? 'st-tekort' : ''}">${euro(p.geld.get(x.id))}</span></a>`)}`}
+${plan.length ? h`<h2>Gepland</h2>${plan.map(mutatieRegel)}<div class="kaart"><b>Met alles wat gepland is</b>Waarde ${euro(cat ? straks.belegd : straks.totaal)}, ${cat ? 'betaald' : 'eigen inleg'} ${euro(cat ? straks.kostprijs : straks.inleg)}, resultaat ${plusmin(uitslag(straks))}, bij de huidige koersen.</div>` : ''}
 <h2>Opbouw van het resultaat</h2>${feit('Koersresultaat op je bezit', plusmin(p.koersresultaat), kleurVan(p.koersresultaat))}${feit('Resultaat uit verkopen', plusmin(p.gerealiseerd), kleurVan(p.gerealiseerd))}${feit(cat ? 'Dividend' : 'Dividend en rente', plusmin(p.inkomsten), kleurVan(p.inkomsten))}${cat ? '' : feit('Losse kosten', plusmin(p.los), kleurVan(p.los))}${feit('Totaal', plusmin(res), kleurVan(res))}
-<p class="klein" style="margin-top:8px">Transactiekosten zijn verwerkt in het resultaat. In totaal betaalde je ${eur(p.kosten)} aan kosten en ingehouden div. belasting.${cat ? ' Het percentage is berekend over al je aankopen in deze categorie. Geldsaldo, rente en losse kosten horen bij een platform en tellen hier niet mee.' : ''}</p>
+<p class="klein" style="margin-top:8px">Transactiekosten zijn verwerkt in het resultaat. In totaal betaalde je ${euro(p.kosten)} aan kosten en ingehouden div. belasting.${cat ? ' Het percentage is berekend over al je aankopen in deze categorie. Geldsaldo, rente en losse kosten horen bij een platform en tellen hier niet mee.' : ''}</p>
 ${weg.length ? h`<h2>Niet meer in bezit</h2>${weg.map((x) => h`<a class="boeking" href="#/belegging/${x.belegging.id}"><b>${x.belegging.naam}</b><span class="${kleurVan(x.gerealiseerd)}">${plusmin(x.gerealiseerd)}</span></a>`)}` : ''}`, 'beleggen'];
 }
 
@@ -787,8 +791,8 @@ ${bevestig_ ? h`<div class="kaart aandacht"><b>Gepland op ${dag(m.datum, true)}<
 <div class="kaart" data-v="nieuwbel" style="margin-top:12px"><label class="veld" style="margin-top:0">Naam van de belegging<input name="belnaam" maxlength="100" autocomplete="off"></label><label class="veld">Categorie<select name="categorie">${CATEGORIE.map((c) => h`<option>${c}</option>`)}</select></label></div>
 <label class="veld">Platform<select name="platform"><option value="">Kies een platform</option>${keus(data.platforms, w.platform_id)}<option value="nieuw">Nieuw platform toevoegen</option></select></label>
 <div class="kaart" data-v="nieuwplat" style="margin-top:12px"><label class="veld" style="margin-top:0">Naam van het platform<input name="platnaam" maxlength="60" autocomplete="off"></label></div>
-<div class="twee" data-v="stuks"><label class="veld">Aantal<input name="aantal" data-fijn inputmode="decimal" autocomplete="off" placeholder="0" value="${veldfijn(w.aantal)}"></label><label class="veld">Koers per stuk (€)<input name="koers" data-fijn inputmode="decimal" autocomplete="off" placeholder="0" value="${veldfijn(w.koers)}"></label></div>
-<div class="twee" style="align-items:end"><label class="veld" data-v="bedrag"><span data-bedraglabel>Bedrag (€)</span><input name="bedrag" inputmode="decimal" autocomplete="off" placeholder="0" value="${w.bedrag ? veldgetal(R.cent(w.bedrag)) : ''}"></label><label class="veld" data-v="kosten"><span data-kostenlabel>Transactiekosten (€)</span><input name="kosten" inputmode="decimal" autocomplete="off" placeholder="0" value="${w.kosten ? veldgetal(R.cent(w.kosten)) : ''}"></label><label class="veld">Datum<input type="date" name="datum" required min="2000-01-01" value="${w.datum}"></label></div>
+<div class="twee" data-v="stuks"><label class="veld">Aantal<input name="aantal" data-fijn inputmode="decimal" autocomplete="off" placeholder="0" value="${veldfijn(w.aantal)}"></label><label class="veld">Koers per stuk (€)<input name="koers" data-fijn inputmode="decimal" autocomplete="off" placeholder="0" value="${veldkoers(w.koers)}"></label></div>
+<div class="twee" style="align-items:end"><label class="veld" data-v="bedrag"><span data-bedraglabel>Bedrag (€)</span><input name="bedrag" inputmode="decimal" autocomplete="off" placeholder="0" value="${w.bedrag ? veldgeld(R.cent(w.bedrag)) : ''}"></label><label class="veld" data-v="kosten"><span data-kostenlabel>Transactiekosten (€)</span><input name="kosten" inputmode="decimal" autocomplete="off" placeholder="0" value="${w.kosten ? veldgeld(R.cent(w.kosten)) : ''}"></label><label class="veld">Datum<input type="date" name="datum" required min="2000-01-01" value="${w.datum}"></label></div>
 <label class="veld">Notitie<input name="notitie" maxlength="200" placeholder="Optioneel" value="${w.notitie || ''}"></label>
 <div class="kaart" data-uitleg aria-live="polite"></div><div class="duw"></div><p class="fout" role="alert"></p>
 <button class="hoofd">${bevestig_ ? 'Bevestigen' : 'Opslaan'}</button>${m ? h`<button type="button" class="gevaar" data-actie="wismutatie" data-id="${m.id}">Mutatie verwijderen</button>` : ''}</form>`, null, () => {
@@ -804,9 +808,9 @@ ${bevestig_ ? h`<div class="kaart aandacht"><b>Gepland op ${dag(m.datum, true)}<
       if ((st && (n === null || k === null)) || (geldt && c === null) || (!st && b === null)) r.push('Vul geldige getallen in, bijvoorbeeld 12,50.');
       else {
         const g = R.geldmutatie({ soort: s, aantal: n, koers: k, kosten: geldt ? c / 100 : 0, bedrag: b / 100 });
-        if (st && n && k) r.push(`${fijn(n)} × ${eurKoers(k)}${c ? ` ${s === 'aankoop' ? 'plus' : 'min'} ${eur(c)} kosten` : ''} is ${eur(Math.abs(g))}.`);
+        if (st && n && k) r.push(`${fijn(n)} × ${eurKoers(k)}${c ? ` ${s === 'aankoop' ? 'plus' : 'min'} ${euro(c)} kosten` : ''} is ${euro(Math.abs(g))}.`);
         const saldo = bezit.geld.get(f.platform.value);
-        if (saldo !== undefined && !m && g) r.push(`Geldsaldo bij ${platform(f.platform.value)}: van ${eur(saldo)} naar ${eur(saldo + g)}.`);
+        if (saldo !== undefined && !m && g) r.push(`Geldsaldo bij ${platform(f.platform.value)}: van ${euro(saldo)} naar ${euro(saldo + g)}.`);
         const h_ = bezit.alle.find((x) => x.belegging.id === f.belegging.value);
         if (s === 'verkoop' && h_ && !m) r.push(`In bezit: ${fijn(h_.aantal)}.`);
         if (f.datum.value > vandaag()) r.push('De datum ligt in de toekomst. De mutatie wordt gepland en telt pas mee als je haar op of na die datum bevestigt.');
@@ -834,7 +838,7 @@ let koersdag = '';
 function koersregels(titel, rij, d) {
   const c = titel === 'Crypto';
   return h`<h2>${titel}</h2>${c && rij.some((x) => x.belegging.munt) ? h`<button type="button" class="breed" style="margin-top:8px" data-knop data-actie="haalkoersen">Cryptokoersen ophalen</button>` : ''}
-${rij.map(({ belegging: b }) => { const nu = data.koersen.find((k) => k.belegging_id === b.id && k.datum === d), l = R.koersOp(data, b.id, d); return h`<div class="regel ${c ? '' : 'smal'}"><span><label for="koers-${b.id}">${b.naam}</label><span class="klein">${l ? `${eurKoers(l.koers)} op ${dag(l.datum, true)}` : 'Nog geen koers'}</span>${c && !b.munt ? h`<a class="klein st-koers" href="#/belegging/${b.id}/munt">Munt kiezen</a>` : ''}<span class="klein af" data-nieuw></span></span><span class="euro">€<input id="koers-${b.id}" name="${b.id}" data-koers data-fijn inputmode="decimal" autocomplete="off" placeholder="0,00" value="${nu ? veldfijn(nu.koers) : ''}"></span></div>`; })}
+${rij.map(({ belegging: b }) => { const nu = data.koersen.find((k) => k.belegging_id === b.id && k.datum === d), l = R.koersOp(data, b.id, d); return h`<div class="regel ${c ? '' : 'smal'}"><span><label for="koers-${b.id}">${b.naam}</label><span class="klein">${l ? `${eurKoers(l.koers)} op ${dag(l.datum, true)}` : 'Nog geen koers'}</span>${c && !b.munt ? h`<a class="klein st-koers" href="#/belegging/${b.id}/munt">Munt kiezen</a>` : ''}<span class="klein af" data-nieuw></span></span><span class="euro">€<input id="koers-${b.id}" name="${b.id}" data-koers data-fijn inputmode="decimal" autocomplete="off" placeholder="0,00" value="${nu ? veldkoers(nu.koers) : ''}"></span></div>`; })}
 <p class="klein" style="margin-top:10px">${c ? h`Koers in euro per hele munt. Ophalen gaat via <a href="https://www.coingecko.com" target="_blank" rel="noopener noreferrer">CoinGecko</a>${rij.some((x) => !x.belegging.munt) ? '. Kies per munt één keer om welke munt het gaat' : ''}.` : 'Koers in euro per stuk.'}</p>`;
 }
 function schermKoersen() {
@@ -859,7 +863,7 @@ function schermKoers(id, d) {
   const k = data.koersen.find((x) => x.belegging_id === id && x.datum === d), terug = `/belegging/${id}`;
   if (!k) return [h`${kop(terug)}<p style="margin-top:20px">Deze koers bestaat niet meer.</p>`];
   return [h`${kopTitel('Koers wijzigen', terug)}<p class="sub">${effect(id)}, ${dag(d, true)}</p>
-<form data-form="koers" data-id="${id}" data-datum="${d}"><label class="veld">Koers per stuk (€)<input name="koers" data-fijn inputmode="decimal" autocomplete="off" value="${veldfijn(k.koers)}"></label><div class="duw"></div><p class="fout" role="alert"></p><button class="hoofd">Opslaan</button><button type="button" class="gevaar" data-actie="wiskoers" data-id="${id}" data-datum="${d}">Koers verwijderen</button></form>`];
+<form data-form="koers" data-id="${id}" data-datum="${d}"><label class="veld">Koers per stuk (€)<input name="koers" data-fijn inputmode="decimal" autocomplete="off" value="${veldkoers(k.koers)}"></label><div class="duw"></div><p class="fout" role="alert"></p><button class="hoofd">Opslaan</button><button type="button" class="gevaar" data-actie="wiskoers" data-id="${id}" data-datum="${d}">Koers verwijderen</button></form>`];
 }
 
 function schermBelegging(id) {
@@ -870,10 +874,10 @@ function schermBelegging(id) {
   const koersregel = (k) => h`<a class="boeking" href="#/belegging/${id}/koers/${k.datum}"><span>${dag(k.datum, true)}</span><span>${eurKoers(k.koers)}</span></a>`;
   const dagen = [...new Set([...data.koersen.filter((k) => k.belegging_id === id), ...ms.filter((m) => Number(m.koers) && !m.gepland)].map((k) => k.datum))].filter((d) => d <= vandaag()).sort();
   return [h`${kop('/beleggen', 'Terug', h`<a class="tekst" href="#/belegging/${id}/bewerken">Bewerken</a>`)}
-<h1 style="margin-top:12px">${x.belegging.naam}</h1><p class="sub">${x.belegging.categorie}</p><p class="groot" style="margin-top:16px">${eur(x.waarde)}</p>
+<h1 style="margin-top:12px">${x.belegging.naam}</h1><p class="sub">${x.belegging.categorie}</p><p class="groot" style="margin-top:16px">${euro(x.waarde)}</p>
 ${x.aantal ? h`<p class="${kleurVan(x.resultaat)} vet" style="margin-top:4px">${plusmin(x.resultaat)}${x.kostprijs ? ` (${procent(x.resultaat, x.kostprijs)})` : ''}</p>` : h`<p class="sub">Niet in bezit</p>`}
 <div class="${x.aantal ? 'drie' : 'twee'}" style="margin-top:20px"><a class="knop" href="#/mutatie?soort=aankoop&belegging=${id}">Aankoop</a>${x.aantal ? h`<a class="knop" href="#/mutatie?soort=verkoop&belegging=${id}">Verkoop</a>` : ''}<a class="knop" href="#/mutatie?soort=dividend&belegging=${id}">Dividend</a></div>
-<h2>Bezit</h2>${feit('Aantal', fijn(x.aantal))}${x.koers ? feit(`Koers op ${dag(x.koers.datum, true)}`, eurKoers(x.koers.koers)) : ''}${x.aantal ? h`${feit('Gemiddelde aankoopprijs, met kosten', eurKoers(x.kostprijs / 100 / x.aantal))}${feit('Betaald voor je bezit', eur(x.kostprijs))}` : ''}${x.gerealiseerd ? feit('Resultaat uit verkopen', plusmin(x.gerealiseerd), kleurVan(x.gerealiseerd)) : ''}${x.inkomsten ? feit('Ontvangen dividend', plusmin(x.inkomsten), kleurVan(x.inkomsten)) : ''}
+<h2>Bezit</h2>${feit('Aantal', fijn(x.aantal))}${x.koers ? feit(`Koers op ${dag(x.koers.datum, true)}`, eurKoers(x.koers.koers)) : ''}${x.aantal ? h`${feit('Gemiddelde aankoopprijs, met kosten', eurKoers(x.kostprijs / 100 / x.aantal))}${feit('Betaald voor je bezit', euro(x.kostprijs))}` : ''}${x.gerealiseerd ? feit('Resultaat uit verkopen', plusmin(x.gerealiseerd), kleurVan(x.gerealiseerd)) : ''}${x.inkomsten ? feit('Ontvangen dividend', plusmin(x.inkomsten), kleurVan(x.inkomsten)) : ''}
 ${tijdgrafiek(dagen.map((d) => ({ datum: d, waarde: R.koersOp(data, id, d).koers * 100 })), 'Koersverloop', ['Koers'])}
 ${kl.length ? h`<h2>Ingevoerde koersen</h2><p class="sub">Tik op een koers om hem te wijzigen of te verwijderen.</p>${kl.slice(0, 6).map(koersregel)}${kl.length > 6 ? h`<details><summary>Oudere koersen (${kl.length - 6})</summary>${kl.slice(6).map(koersregel)}</details>` : ''}` : ''}
 ${x.belegging.categorie === 'Crypto' ? h`<h2>Koers ophalen</h2><a class="boeking" href="#/belegging/${id}/munt"><span>Munt bij CoinGecko</span><span class="st-koers">${x.belegging.munt || 'Kiezen'}</span></a>` : ''}
@@ -885,7 +889,7 @@ function schermNaam(tabel, id) {
   if (!x) return [h`${kop('/beleggen')}<p style="margin-top:20px">Dit onderdeel bestaat niet meer.</p>`];
   const ms = data.mutaties.filter((m) => m[bel ? 'belegging_id' : 'platform_id'] === id).sort((a, b) => b.datum.localeCompare(a.datum));
   const saldo = bel ? 0 : R.portefeuille(data, vandaag()).geld.get(id);
-  return [h`${kop(terug)}<h1 style="margin-top:12px">${x.naam}</h1>${bel ? '' : h`<p class="sub">Geldsaldo</p><p class="groot">${eur(saldo)}</p><div class="twee" style="margin-top:20px"><a class="knop" href="#/mutatie?soort=storting&platform=${id}">Storting</a><a class="knop" href="#/mutatie?soort=opname&platform=${id}">Opname</a></div>`}
+  return [h`${kop(terug)}<h1 style="margin-top:12px">${x.naam}</h1>${bel ? '' : h`<p class="sub">Geldsaldo</p><p class="groot">${euro(saldo)}</p><div class="twee" style="margin-top:20px"><a class="knop" href="#/mutatie?soort=storting&platform=${id}">Storting</a><a class="knop" href="#/mutatie?soort=opname&platform=${id}">Opname</a></div>`}
 <form data-form="naam" data-tabel="${tabel}" data-id="${id}" style="flex-grow:0"><label class="veld">Naam<input name="naam" required maxlength="100" autocomplete="off" value="${x.naam}"></label>${bel ? h`<label class="veld">Categorie<select name="categorie">${CATEGORIE.map((c) => h`<option ${c === x.categorie ? h`selected` : ''}>${c}</option>`)}</select></label>` : ''}<p class="fout" role="alert"></p><button class="${bel ? 'hoofd' : 'breed'}">Naam opslaan</button></form>
 ${ms.length ? '' : h`<button class="gevaar" data-actie="wisnaam" data-tabel="${tabel}" data-id="${id}">${bel ? 'Belegging' : 'Platform'} verwijderen</button>`}${bel ? '' : h`<h2>Mutaties</h2>${ms.map(mutatieRegel)}`}`];
 }
@@ -902,7 +906,7 @@ function naCheck(nieuwe, m) {
   const na = { ...data, mutaties: nieuwe }, plan = !!m?.gepland, c = R.controle(na, plan);
   if (c.teVeel) throw new Error(`Dit kan niet: op ${dag(c.teVeel.datum, true)} verkoop je dan meer ${effect(c.teVeel.belegging_id)} dan je hebt.`);
   const voor = R.controle(data, plan).diep;
-  for (const [p, s] of c.diep) if (s < 0 && s < (voor.get(p) || 0)) return `Het geldsaldo bij ${platform(p)} komt hiermee op ${eur(s)}. Mogelijk ontbreekt er een storting. Toch opslaan?`;
+  for (const [p, s] of c.diep) if (s < 0 && s < (voor.get(p) || 0)) return `Het geldsaldo bij ${platform(p)} komt hiermee op ${euro(s)}. Mogelijk ontbreekt er een storting. Toch opslaan?`;
   return '';
 }
 const belegformulieren = {
@@ -959,7 +963,7 @@ const belegacties = {
       if (!goed.length) throw new Error(`Geen recente prijs gevonden voor ${mis.join(', ')}. Vul de koers zelf in.`);
       if (location.hash !== '#/koersen') return false;
       if ($('[data-koersdag]').value !== vandaag()) naarKoersdag(vandaag());
-      for (const b of goed) { const i = $$('[data-koers]', app).find((x) => x.name === b.id); i.value = veldfijn(p[b.munt].koers); $('[data-nieuw]', i.closest('.regel')).textContent = 'Opgehaald, nog niet opgeslagen'; }
+      for (const b of goed) { const i = $$('[data-koers]', app).find((x) => x.name === b.id); i.value = veldkoers(p[b.munt].koers); $('[data-nieuw]', i.closest('.regel')).textContent = 'Opgehaald, nog niet opgeslagen'; }
       toast(mis.length ? `Ingevuld, behalve ${mis.join(', ')}. Vul die koers zelf in.` : 'Koersen ingevuld. Sla ze nog op.');
       return false;
     });
