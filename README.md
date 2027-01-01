@@ -2,9 +2,16 @@
 
 Persoonlijke app om spaarpotjes te beheren op telefoon en computer. De app draait op GitHub Pages en bewaart de gegevens in Supabase, afgeschermd per account. In deze repository staat alleen de code, geen persoonlijke gegevens.
 
-**Huidige versie:** v1.05
+**Huidige versie:** v1.06
 
 ## Versies
+
+### v1.06 (1 januari 2027)
+
+- In de details van een potje staan het saldo en de boekingen met twee cijfers achter de komma. Inleg en uitgaven staan daar in hele euro's.
+- Het overzicht van de potjes staat altijd in hele euro's, ook als een saldo centen heeft.
+- Het tabblad Boekingen toont alle bedragen met twee cijfers achter de komma.
+- Database: geen wijziging.
 
 ### v1.05 (29 december 2026)
 
